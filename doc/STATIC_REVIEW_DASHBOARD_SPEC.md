@@ -61,6 +61,7 @@ browser opens Pages
 ```
 
 - Python 是 Pool 事实与投影权威层。
+- BF `ceiling_reclaim` 作为独立候选规则展示为 `Ceiling Reclaim`，与 `ceiling` 共用 Ceiling 价格及形成日期的来源语义；仅在候选价与当前 Ceiling 匹配时附加其日期。周中 Carry 沿用既有候选归属与买点比较契约，不将收复日期冒充阻力形成日期，也不新增信号来源或修改交易规则。
 - 浏览器负责展示、筛选、排序、选行、复制和响应式交互。
 - 不重新引入 Streamlit、AG Grid、服务端状态或第二套交易规则。
 - `dashboard/services/` 属于跨仓库共享契约，不因前端重构随意移动或改名。

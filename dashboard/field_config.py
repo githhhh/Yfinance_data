@@ -21,6 +21,7 @@ DISPLAY_VALUE_MAPS: dict[str, dict[str, str]] = {
     "ibd_candidate_rule": {
         "ceiling": "Ceiling",
         "ceiling_pullback": "Ceiling Pullback",
+        "ceiling_reclaim": "Ceiling Reclaim",
         "ma10_touch_confirm": "MA10 Touch",
         "pivot": "Pivot",
         "three_weeks_tight": "Three Weeks Tight",
@@ -28,6 +29,7 @@ DISPLAY_VALUE_MAPS: dict[str, dict[str, str]] = {
     "ibd_entry_rule": {
         "ceiling": "Ceiling",
         "ceiling_pullback": "Ceiling Pullback",
+        "ceiling_reclaim": "Ceiling Reclaim",
         "ma10_touch_confirm": "MA10 Touch",
         "pivot": "Pivot",
         "three_weeks_tight": "Three Weeks Tight",

@@ -251,7 +251,7 @@ def _buy_point_date(row: dict[str, Any]) -> str | None:
     candidate_price = row.get("ibd_candidate_price")
     extra = _candidate_extra(row.get("ibd_candidate_extra"))
 
-    if rule in {"ceiling", "ceiling_breakout"}:
+    if rule in {"ceiling", "ceiling_breakout", "ceiling_reclaim"}:
         # A carried candidate can outlive the current scan's ceiling. Only attach
         # the current ceiling date when it still describes this exact buy point.
         if _same_price(candidate_price, row.get("ceiling")):
@@ -520,6 +520,7 @@ def build_dashboard_payload(
                 "All",
                 "ceiling",
                 "ceiling_pullback",
+                "ceiling_reclaim",
                 "ma10_pullback",
                 "ma10_touch_confirm",
                 "pivot",
