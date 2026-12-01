@@ -313,3 +313,8 @@ Dashboard 心流、交互或静态展示行为发生变化时只更新本文。
 - 不新增第二份 Dashboard UX / flow / UI alignment 规范；
 - 过时方案直接删除，Git 历史承担追溯职责；
 - 数据 schema 与 Midweek 数据状态设计仍分别由其专门文档维护，不和本文重复。
+
+
+### Structure Watch
+
+The Watch page offers a latest-only Structure Watch view independent of the Exit Watch period switch. It consumes `us/bf_structure_watch.csv` and one-row `us/bf_structure_watch_meta.csv`; these files are one deterministic observation snapshot, not a historical Cycle. Validate schema, CSV digest, actual latest Pool date/kind and Pool byte digest before displaying rows. Distinguish AVAILABLE, EMPTY, UNAVAILABLE, STALE, MISSING and INVALID. Do not fall back to an older complete observation. Project current events from authoritative dates by market week, mark provisional Midweek and limited history; use the published pre-breakout threshold including zero. Cross-link same-date/same-kind usable Exit Watch active/provisional rows only. No browser trading or admission rules, no download/SQLite side effects.

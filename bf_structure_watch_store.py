@@ -119,6 +119,9 @@ def _parse_rows(raw, snapshot_date):
             row[key] = row[key] or None
         if row["state"] != "STRUCTURE_UNAVAILABLE" and not row["ceiling_date"]:
             raise ValueError("Structure Watch requires a known anchor")
+        if any(row[k] and row["ceiling_date"] and row[k] < row["ceiling_date"]
+               for k in _DATE_FIELDS[1:]):
+            raise ValueError("Structure Watch event precedes its anchor")
         if bool(row["unavailable_reason"]) != (row["state"] == "STRUCTURE_UNAVAILABLE"):
             raise ValueError("Structure Watch availability reason mismatch")
         row["unavailable_reason"] = row["unavailable_reason"] or None
@@ -184,6 +187,14 @@ def latest_pool_identity(root):
         return None
     value, _, kind = max(options)
     return value.isoformat(), kind
+
+
+def previous_structure_date(root):
+    """Only a valid prior metadata record can guard against date rollback."""
+    try:
+        return _parse_meta((Path(root) / STRUCTURE_META_PATH).read_bytes())["snapshot_date"]
+    except (OSError, ValueError, TypeError, KeyError, csv.Error):
+        return None
 
 
 def build_artifacts(payload, pool_bytes, *, kind, bf_version):
@@ -252,6 +263,9 @@ def replace_artifacts(root, raw, metadata):
                 handle.write(content)
         for pending, target in staged:
             os.replace(pending, target)
+        if ((Path(root) / STRUCTURE_PATH).read_bytes() != raw or
+                (Path(root) / STRUCTURE_META_PATH).read_bytes() != metadata):
+            raise RuntimeError("Structure Watch replacement verification failed")
     finally:
         for pending, _ in staged:
             pending.unlink(missing_ok=True)
