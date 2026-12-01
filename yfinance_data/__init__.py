@@ -6,6 +6,7 @@ the compatibility API use the same current-left business rules.
 
 from __future__ import annotations
 
+import io
 import logging
 import os
 import subprocess
@@ -20,7 +21,7 @@ from pool_exit_watch_store import (COLUMNS, WATCH_COMPLETE, WATCH_MIDWEEK, pool_
     published_complete_pools, official_watch_for_week, watch_was_ever_published,
     watch_frame, read_watch_frame, parse_watch_csv, published_watch_state, inherit_download_holds,
     active_watch_codes, published_watch_record, bf_version_tuple, commit_bf_version,
-    resolve_exit_watch_context, official_watch_record_for_week)
+    resolve_exit_watch_context, official_watch_record_for_week, validate_complete_revision)
 from bf_snapshot import (
     BreakoutFollowPoolKind,
     classify_breakout_follow_pool,
@@ -39,6 +40,7 @@ from .pool_industry import enrich_pool_with_industry, load_industry_lookup
 
 
 DATA_ROOT = str(Path(__file__).resolve().parents[1])
+_COMPLETE_REVISION_PENDING_REF = "refs/bf/complete-revision-pending"
 BREAKOUT_FOLLOW_POOL_PATH = os.path.join(DATA_ROOT, "us", "breakout_follow_pool.csv")
 BREAKOUT_FOLLOW_POOL_MIDWEEK_PATH = os.path.join(
     DATA_ROOT, "us", "breakout_follow_pool_midweek.csv"
@@ -392,8 +394,36 @@ def _enrich_signal_eps(pool: pd.DataFrame) -> pd.DataFrame:
     return enriched
 
 
+def _enrich_complete_revision_eps(pool: pd.DataFrame, official: pd.DataFrame, *,
+                                  source_date: str) -> pd.DataFrame:
+    """Keep published EPS facts and resolve new signals from the same-date PIT store."""
+    if "signal" not in pool.columns:
+        return pool
+    _validate_eps_publication_contract(official)
+    revised = pool.copy()
+    columns = list(EPS_PUBLICATION_COLUMNS)
+    signals = revised["signal"].map(_is_truthy)
+    old_signals = official.loc[official["signal"].map(_is_truthy)].set_index("code")
+    retained = signals & revised["code"].isin(old_signals.index)
+    new_signals = signals & ~retained
+    for col in columns:
+        revised[col] = revised[col].astype(object) if col in revised else pd.NA
+        if retained.any():
+            revised.loc[retained, col] = revised.loc[retained, "code"].map(old_signals[col])
+    if new_signals.any():
+        # Untrusted preview EPS must not trigger a live refresh or be written
+        # into PIT. A cache miss fails the normal EPS publication contract.
+        cached = enrich_pool_with_signal_eps(
+            revised.loc[new_signals].drop(columns=columns), csv_path=_pit_store_path(),
+            mode=EPSResolveMode.REPLAY, refresh_missing=False, observation_date=source_date,
+        )
+        revised.loc[new_signals, columns] = cached[columns]
+    return revised
+
+
 def supplement_latest_pool_signal_eps() -> dict[str, object]:
     """Refresh missing signal EPS in the latest pool selected by snapshot_date."""
+    assert_no_complete_revision_pending()
     path, snapshot_date = _latest_pool_path_by_snapshot_date()
     # EPS-only maintenance must not change the source prices later frozen by Watch.
     pool = pd.read_csv(path, dtype={"code": str}, keep_default_na=False, na_values=[""],
@@ -550,6 +580,8 @@ class BreakoutFollowPoolRun:
         self._watch_companion: dict | None = None
         self._structure_companion: dict | None = None
         self._published_bf_version = "0.0.1"
+        self._complete_revision: dict | None = None
+        self._revision_workspace: tempfile.TemporaryDirectory | None = None
 
     @classmethod
     def weekend(cls) -> "BreakoutFollowPoolRun":
@@ -567,31 +599,71 @@ class BreakoutFollowPoolRun:
     def path(self) -> str:
         return BREAKOUT_FOLLOW_POOL_MIDWEEK_PATH if self._midweek else BREAKOUT_FOLLOW_POOL_PATH
 
+    @property
+    def _snapshot_path(self) -> str:
+        if self._revision_workspace is not None:
+            return str(Path(self._revision_workspace.name) / Path(self.path).name)
+        return self.path
+
+    def prepare_complete_revision(self, pool: pd.DataFrame, *, bf_version: str) -> str:
+        """Capture the existing pair before enrichment or other writes."""
+        if self._midweek or self._published_digest is not None or self._complete_revision is not None:
+            raise RuntimeError("Complete revision requires a new Complete Pool run")
+        self._complete_revision = validate_complete_revision(DATA_ROOT, pool, bf_version=bf_version)
+        return self._complete_revision["source"]
+
+    def discard_complete_revision(self) -> None:
+        if self._revision_workspace is not None:
+            self._revision_workspace.cleanup()
+            self._revision_workspace = None
+
     def save_snapshot(self, pool: pd.DataFrame, *, bf_version: str | None = None) -> None:
+        revision = self._complete_revision
+        if revision is None:
+            assert_no_complete_revision_pending()
         version = bf_version or "0.0.1"
         _assert_bf_version(version)
+        if revision is not None:
+            if self._published_digest is not None:
+                raise RuntimeError("Complete revision Pool is already staged")
+            validate_complete_revision(DATA_ROOT, pool, bf_version=version,
+                                       baseline_pair_sha=revision["pair_sha"])
         self._published_bf_version = version
         # Weekend and midweek intentionally share this exact publication path:
         # structure -> LIVE EPS PIT + industry -> publication invariant -> CSV.
         candidate_codes = _pool_codes(pool)
         _reject_empty_pool_overwrite(self.path, candidate_codes, name=self.name)
-        pool = _enrich_signal_eps(pool)
+        if revision is None:
+            pool = _enrich_signal_eps(pool)
+        else:
+            published_pool = subprocess.check_output(
+                ["git", "-C", DATA_ROOT, "show", f'{revision["pair_sha"]}:us/breakout_follow_pool.csv'])
+            official = pd.read_csv(io.BytesIO(published_pool), dtype={"code": str},
+                                   keep_default_na=False, na_values=[""], float_precision="round_trip")
+            pool = _enrich_complete_revision_eps(pool, official, source_date=revision["source"])
         pool = enrich_pool_with_industry(pool)
         pool = _ensure_pool_industry_columns(pool)
         _validate_eps_publication_contract(pool)
-        _write_pool_snapshot_atomically(pool, self.path)
-        self._published_digest = _snapshot_digest(self.path)
+        if revision is not None:
+            self._revision_workspace = tempfile.TemporaryDirectory(
+                prefix=".bf-revision-", dir=Path(self.path).parent)
+        try:
+            _write_pool_snapshot_atomically(pool, self._snapshot_path)
+            self._published_digest = _snapshot_digest(self._snapshot_path)
+        except Exception:
+            self.discard_complete_revision()
+            raise
 
     def ensure_current_snapshot(self) -> pd.DataFrame:
         if self._published_digest is None:
             raise RuntimeError(f"BF {self.name} Pool 本轮快照尚未成功写入")
         try:
-            current_digest = _snapshot_digest(self.path)
+            current_digest = _snapshot_digest(self._snapshot_path)
         except OSError as exc:
             raise ValueError(f"BF {self.name} Pool 与本轮快照不一致") from exc
         if current_digest != self._published_digest:
             raise ValueError(f"BF {self.name} Pool 与本轮快照不一致")
-        pool = pd.read_csv(self.path, dtype={"code": str}, keep_default_na=False, na_values=[""],
+        pool = pd.read_csv(self._snapshot_path, dtype={"code": str}, keep_default_na=False, na_values=[""],
                            encoding="utf-8-sig", float_precision="round_trip")
         _validate_eps_publication_contract(pool)
         return pool
@@ -625,6 +697,8 @@ class BreakoutFollowPoolRun:
                            bf_version: str | None = None, baseline_pair_sha: str | None = None,
                            rebaseline: bool = False) -> None:
         """Bind one prepared CSV to this run's published Pool."""
+        if self._complete_revision is not None:
+            raise RuntimeError("Complete revision preserves the published Watch")
         bf_version = bf_version or "0.0.1"
         _assert_bf_version(bf_version)
         if bf_version != self._published_bf_version:
@@ -690,7 +764,7 @@ class BreakoutFollowPoolRun:
                     raise RuntimeError("dirty Structure Watch file; recovery required")
         if not exists and self._structure_companion is None:
             return None
-        pool_raw = Path(self.path).read_bytes()
+        pool_raw = Path(self._snapshot_path).read_bytes()
         if sha256(pool_raw).hexdigest() != self._published_digest:
             raise RuntimeError("BF Pool changed before locked Structure Watch publication")
         source, _ = pool_identity(self.ensure_current_snapshot())
@@ -718,6 +792,8 @@ class BreakoutFollowPoolRun:
 
     def commit(self) -> None:
         pool = self.ensure_current_snapshot()
+        if self._complete_revision is not None:
+            raise RuntimeError("Complete revision requires explicit local finalization")
         target = WATCH_MIDWEEK if self._midweek else WATCH_COMPLETE
         art = self._watch_companion
         if art is None:
@@ -799,6 +875,62 @@ class BreakoutFollowPoolRun:
         self._watch_companion = None
         self._structure_companion = None
 
+    def commit_complete_revision(self, finalize_revision) -> None:
+        """Publish and finish the caller's local revision under the managed lock."""
+        if not callable(finalize_revision):
+            raise TypeError("Complete revision requires a local finalization callback")
+        if (self._complete_revision is None or self._revision_workspace is None
+                or self._structure_companion is None):
+            raise RuntimeError("Complete revision requires a staged Pool and Structure Watch")
+        revision = self._complete_revision
+        root = Path(DATA_ROOT)
+        complete_pool = Path(self.path)
+
+        def prepare_locked_revision() -> None:
+            pool = self.ensure_current_snapshot()
+            validate_complete_revision(root, pool, bf_version=self._published_bf_version,
+                                       baseline_pair_sha=revision["pair_sha"])
+            baseline = revision["pair_sha"]
+            # Match Git bytes directly, including the CSV encoding and line endings.
+            for path in (complete_pool.relative_to(root).as_posix(), WATCH_COMPLETE):
+                official = subprocess.check_output(["git", "show", f"{baseline}:{path}"], cwd=root)
+                if ((root / path).read_bytes() != official or subprocess.run(
+                    ["git", "diff", "--cached", "--quiet", baseline, "--", path],
+                    cwd=root, check=False,
+                ).returncode != 0):
+                    raise RuntimeError(f"Complete revision refuses a dirty published file: {path}")
+            artifacts = self._locked_structure_artifacts()
+            os.replace(self._snapshot_path, self.path)
+            if artifacts is not None:
+                replace_artifacts(root, *artifacts)
+
+        # The old official Pool supplies the same date/member trailers as the revision.
+        _commit_pool(
+            self.path, extra_paths=[str(root / path) for path in
+                                    (WATCH_COMPLETE, STRUCTURE_PATH, STRUCTURE_META_PATH)],
+            before_stage=prepare_locked_revision, bf_version=self._published_bf_version,
+            finalize_revision=finalize_revision,
+        )
+        self.discard_complete_revision()
+        self._complete_revision = None
+        self._structure_companion = None
+
+
+def _complete_revision_pending(root: Path) -> bool:
+    if not (root / ".git").exists():
+        return False
+    result = subprocess.run(["git", "show-ref", "--verify", "--quiet",
+                             _COMPLETE_REVISION_PENDING_REF], cwd=root, check=False)
+    if result.returncode not in (0, 1):
+        result.check_returncode()
+    return result.returncode == 0
+
+
+def assert_no_complete_revision_pending() -> None:
+    """Block ordinary BF writers before local mutation during revision recovery."""
+    if _complete_revision_pending(Path(DATA_ROOT)):
+        raise RuntimeError("Complete revision recovery pending; rerun the explicit revision first")
+
 
 def _assert_bf_version(bf_version: str) -> None:
     target = bf_version_tuple(bf_version)
@@ -814,7 +946,7 @@ def _pit_store_path() -> str:
 
 
 def _commit_managed_csv(paths: str | list[str], *, message: str,
-                        before_stage=None) -> None:
+                        before_stage=None, finalize_revision=None) -> None:
     """Publish only owned paths under a per-checkout lock, fail closed on drift.
 
     A Git commit cannot be pushed in isolation: push includes all its ancestors.
@@ -847,7 +979,7 @@ def _commit_managed_csv(paths: str | list[str], *, message: str,
         return any(path == item or path.startswith(item.rstrip("/") + "/")
                    for item in owned)
 
-    def assert_outgoing_owned() -> None:
+    def assert_outgoing_owned(revision_commit: str | None = None) -> None:
         # A pending legacy Pool-only commit can otherwise hitchhike as an
         # owned ancestor of a new Pool+Watch commit. Path ownership alone does
         # not prove the required paired historical publication invariant.
@@ -856,6 +988,11 @@ def _commit_managed_csv(paths: str | list[str], *, message: str,
                           watch_was_ever_published(root))
         commits = output("log", "--format=%H", "origin/main..HEAD").splitlines()
         for commit_sha in commits:
+            message_body = output("show", "-s", "--format=%B", commit_sha)
+            if commit_sha != revision_commit and any(
+                line.startswith("BF-Complete-Revision:") for line in message_body.splitlines()
+            ):
+                raise RuntimeError("managed publication refuses an unpushed Complete revision")
             parents = output("show", "-s", "--format=%P", commit_sha).split()
             if len(parents) != 1:
                 raise RuntimeError("managed publication refuses unpushed merge commits")
@@ -873,13 +1010,142 @@ def _commit_managed_csv(paths: str | list[str], *, message: str,
                     cwd=root)
                 source_date, codes_digest = pool_identity(
                     pd.read_csv(io.BytesIO(snapshot_bytes), dtype={"code": str}, keep_default_na=False, na_values=[""]))
-                message_body = output("show", "-s", "--format=%B", commit_sha)
                 _assert_bf_version(commit_bf_version(message_body))
                 if (f"Watch-Source-Date: {source_date}" not in message_body or
                     f"Watch-Codes-SHA256: {codes_digest}" not in message_body):
                     raise RuntimeError(
                         "managed publication refuses unpaired historical Pool ancestor"
                     )
+
+    revision_ref = _COMPLETE_REVISION_PENDING_REF
+
+    def revision_paths_clean() -> bool:
+        return not output("status", "--porcelain", "--untracked-files=all",
+                          "--ignored=matching", "--", *sorted(owned))
+
+    def revision_head_matches(head: str, base: str) -> bool:
+        return head == base or (
+            output("show", "-s", "--format=%P", head) == base and
+            f"BF-Complete-Revision: {base}" in output("show", "-s", "--format=%B", head).splitlines()
+        )
+
+    def restore_revision(base: str) -> None:
+        # The revision starts with clean, exact file ownership. Preserve
+        # unrelated index and worktree changes when withdrawing its commit.
+        head = output("rev-parse", "HEAD")
+        if not revision_head_matches(head, base):
+            raise RuntimeError("Complete revision cannot withdraw a different local commit")
+        if head != base:
+            git("reset", "--soft", base)
+        tracked = [path for path in sorted(owned) if output("ls-files", "--", path)]
+        if tracked:
+            git("restore", f"--source={base}", "--staged", "--worktree", "--", *tracked)
+        for path in owned.difference(tracked):
+            (root / path).unlink(missing_ok=True)
+
+    def revision_is_remote(commit: str) -> bool:
+        result = git("merge-base", "--is-ancestor", commit, "origin/main", check=False)
+        if result.returncode not in (0, 1):
+            result.check_returncode()
+        return result.returncode == 0
+
+    def publish_under_lock() -> None:
+        recovering = _complete_revision_pending(root)
+        if recovering and finalize_revision is None:
+            raise RuntimeError("Complete revision recovery pending; rerun the explicit revision first")
+        git("fetch", "--no-tags", "origin", "main")
+        base = output("rev-parse", "HEAD")
+        remote = output("rev-parse", "origin/main")
+        if recovering:
+            anchor = output("rev-parse", revision_ref)
+            if not revision_paths_clean() or not revision_head_matches(base, anchor):
+                raise RuntimeError("Complete revision recovery has local changes; inspect before retrying")
+            if not revision_is_remote(base):
+                restore_revision(anchor)
+                git("update-ref", "-d", revision_ref)
+                raise RuntimeError("Unpublished Complete revision withdrawn; sync and retry the explicit revision")
+
+        git("merge-base", "--is-ancestor", "origin/main", "HEAD")
+        assert_outgoing_owned()
+        if finalize_revision is not None:
+            if base != remote or not revision_paths_clean():
+                raise RuntimeError("Complete revision requires a synced checkout and clean publication files")
+            if not recovering:
+                git("update-ref", revision_ref, base)
+        candidate = base
+        push_started = False
+        try:
+            candidate = stage_commit(base, recovering)
+            assert_outgoing_owned(candidate if finalize_revision is not None else None)
+            if candidate != remote:
+                push_started = True
+                git("push", "origin", "HEAD:main")
+        except Exception as error:
+            if finalize_revision is None:
+                raise
+            if push_started:
+                try:
+                    git("fetch", "--no-tags", "origin", "main")
+                    accepted = revision_is_remote(candidate)
+                except (OSError, subprocess.CalledProcessError) as probe_error:
+                    raise RuntimeError(
+                        "Complete revision push outcome unknown; managed publication is blocked pending recovery"
+                    ) from probe_error
+                if accepted:
+                    logging.warning("Complete revision push reported failure but the remote accepted %s", candidate)
+                else:
+                    restore_revision(base)
+                    git("update-ref", "-d", revision_ref)
+                    raise RuntimeError("Complete revision push failed; unpublished revision withdrawn") from error
+            else:
+                restore_revision(base)
+                if not recovering:
+                    git("update-ref", "-d", revision_ref)
+                raise
+
+        if finalize_revision is not None:
+            try:
+                finalize_revision()
+            except Exception as exc:
+                raise RuntimeError(
+                    "Remote Complete revision is published; local finalization failed. "
+                    "Rerun the same explicit revision before other publication"
+                ) from exc
+            git("update-ref", "-d", revision_ref)
+        if candidate != remote:
+            logging.info("Yfinance_data managed publication completed: %s", ", ".join(sorted(owned)))
+
+    def stage_commit(base: str, recovering: bool) -> str:
+        commit_message = message
+        if before_stage is not None:
+            prepared_message = before_stage()
+            if prepared_message is not None:
+                commit_message = prepared_message
+
+        protected = ("us/breakout_follow_pool.csv",
+                     "us/breakout_follow_pool_midweek.csv", WATCH_COMPLETE, WATCH_MIDWEEK)
+        if not any(is_owned(p) for p in protected):
+            clean = git("diff", "--quiet", "HEAD", "--", *protected, check=False)
+            if clean.returncode != 0:
+                raise RuntimeError("another writer left dirty Pool/Watch files")
+        pending = output("ls-files", "--", "us/*.pending", "us/.*.pending").splitlines()
+        if pending:
+            raise RuntimeError(f"tracked Watch pending files: {pending[:8]}")
+
+        staged_paths = [path for path in sorted(owned)
+                        if (root / path).exists() or output("ls-files", "--", path)]
+        if staged_paths:
+            git("add", "-A", "--", *staged_paths)
+            staged = git("diff", "--cached", "--quiet", "--", *staged_paths, check=False)
+            if staged.returncode not in (0, 1):
+                staged.check_returncode()
+            if staged.returncode == 1:
+                if recovering:
+                    raise RuntimeError("Complete revision recovery must reproduce the published files exactly")
+                if finalize_revision is not None:
+                    commit_message += f"\nBF-Complete-Revision: {base}"
+                git("commit", "--only", "-m", commit_message, "--", *staged_paths)
+        return output("rev-parse", "HEAD")
 
     git_path = output("rev-parse", "--git-path", "bf-pool-watch-publish.lock")
     lock_path = Path(git_path)
@@ -889,61 +1155,13 @@ def _commit_managed_csv(paths: str | list[str], *, message: str,
     with open(lock_path, "a+") as lock_handle:
         fcntl.flock(lock_handle, fcntl.LOCK_EX)
         try:
-            # Fresh remote ref: a stale local origin/main can hide a concurrent
-            # external writer. A non-FF push is never forced or rebased blindly.
-            git("fetch", "--no-tags", "origin", "main")
-            git("merge-base", "--is-ancestor", "origin/main", "HEAD")
-            assert_outgoing_owned()
-            # This callback runs exactly once under the existing Git lock,
-            # after remote refresh and before any official file replacement.
-            commit_message = message
-            if before_stage is not None:
-                prepared_message = before_stage()
-                if prepared_message is not None:
-                    commit_message = prepared_message
-
-            protected = ("us/breakout_follow_pool.csv",
-                         "us/breakout_follow_pool_midweek.csv",
-                         WATCH_COMPLETE, WATCH_MIDWEEK)
-            if not any(is_owned(p) for p in protected):
-                clean = git("diff", "--quiet", "HEAD", "--", *protected, check=False)
-                if clean.returncode != 0:
-                    raise RuntimeError("another writer left dirty Pool/Watch files")
-
-            pending = output("ls-files", "--",
-                             "us/*.pending", "us/.*.pending").splitlines()
-            if pending:
-                raise RuntimeError(f"tracked Watch pending files: {pending[:8]}")
-
-            # Some optional screener outputs may never have been created.
-            # 'git add -A -- missing-untracked-file' is fatal (pathspec does
-            # not match), while a *tracked* missing file must still be staged
-            # as a deletion. Preserve both cases without broadening ownership.
-            staged_paths = [
-                path for path in sorted(owned)
-                if (root / path).exists() or output("ls-files", "--", path)
-            ]
-            if staged_paths:
-                git("add", "-A", "--", *staged_paths)
-                staged = git("diff", "--cached", "--quiet", "--", *staged_paths,
-                             check=False)
-                if staged.returncode not in (0, 1):
-                    raise subprocess.CalledProcessError(staged.returncode, staged.args)
-                if staged.returncode == 1:
-                    git("commit", "--only", "-m", commit_message, "--", *staged_paths)
-
-            assert_outgoing_owned()
-            if output("rev-parse", "HEAD") == output("rev-parse", "origin/main"):
-                return
-            git("push", "origin", "HEAD:main")
-            logging.info("Yfinance_data managed publication completed: %s",
-                         ", ".join(sorted(owned)))
+            publish_under_lock()
         finally:
             fcntl.flock(lock_handle, fcntl.LOCK_UN)
 
 
 def _commit_pool(pool_path: str, *, extra_paths: list[str] | None = None,
-                 before_stage=None, bf_version: str = "0.0.1") -> None:
+                 before_stage=None, bf_version: str = "0.0.1", finalize_revision=None) -> None:
     """Commit only a pool that satisfies the current EPS publication contract."""
     if os.path.exists(pool_path):
         pool = pd.read_csv(pool_path, dtype={"code": str}, keep_default_na=False, na_values=[""], encoding="utf-8-sig")
@@ -951,14 +1169,17 @@ def _commit_pool(pool_path: str, *, extra_paths: list[str] | None = None,
 
     managed_paths = [pool_path, *(extra_paths or [])]
     pit_path = _pit_store_path()
-    if os.path.exists(pit_path):
+    if finalize_revision is None and os.path.exists(pit_path):
         managed_paths.append(pit_path)
 
     message = "Update breakout follow pool"
     if extra_paths:
         source, digest = pool_identity(pool)
         message += f"\n\nWatch-Source-Date: {source}\nWatch-Codes-SHA256: {digest}\nWatch-BF-Version: {bf_version}"
-    if before_stage is None:
+    if finalize_revision is not None:
+        _commit_managed_csv(managed_paths, message=message, before_stage=before_stage,
+                            finalize_revision=finalize_revision)
+    elif before_stage is None:
         _commit_managed_csv(managed_paths, message=message)
     else:
         _commit_managed_csv(managed_paths, message=message,

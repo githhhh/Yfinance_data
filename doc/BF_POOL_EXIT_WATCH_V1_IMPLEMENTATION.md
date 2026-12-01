@@ -26,6 +26,43 @@ At commit, under the existing managed Git lock, the remote is refreshed and
 the Watch version is compared **before os.replace**. Changed versions fail with
 an explicit rerun requirement. No automatic rebase, merge or repair.
 
+### Revision of a published Complete snapshot
+
+The explicit Complete revision entry point binds a staged Pool to the latest
+published Complete pair. The actual snapshot date, BF version, exact Pool
+membership and member digest must all match. This path preserves the published
+Exit Watch CSV bytes, including every Cycle, frozen anchor, event and manual
+hold. The weekly Diff and rebaseline paths keep their existing rules.
+Continuing signals retain their published EPS facts. Newly promoted signals
+require same-date PIT evidence. The revision does not refresh online EPS.
+
+The same managed Git publisher fetches the remote under its existing lock and
+rechecks the captured pair SHA before replacing the staged Pool. A changed pair,
+invalid publication or dirty local pair refuses the revision. The Pool commit
+retains the pair trailers and includes the applicable Structure Watch and Meta
+generated from the final staged Pool bytes.
+
+The revision owns no EPS PIT writes. Before replacing files the publisher
+anchors the revision at the current local HEAD under `refs/bf/complete-revision-pending`.
+The shared publisher rejects other managed writes while this ref exists, and
+rejects an unpushed revision trailer in any ordinary outgoing history.
+Ordinary Complete/Midweek Pool writes and EPS supplementation also check this
+same ref before writing local files; strategy entry points check it before
+scanning or modifying analysis artifacts. Keep production writers paused
+throughout revision and recovery.
+
+- A rejection before publication withdraws the attempt. If push reports failure,
+  a fresh fetch determines whether the revision is in remote history.
+- A confirmed unpublished attempt restores only revision files and HEAD. If the
+  remote cannot be reached, the pending ref blocks other managed publication
+  until an explicit revision retry can check the remote and withdraw the
+  unpublished commit or finish the accepted revision.
+- Once the remote contains the revision, keep its commit. If local finalization
+  fails, rerun the same explicit revision on the clean, synced original
+  checkout with the same inputs. Recovery requires reproducing the published
+  files exactly before clearing the pending ref. Divergent or dirty local state
+  requires inspection before retrying.
+
 Only manual workflow_dispatch downloads may supply a temporary
 \`exclude_tickers\` list to skip an unavailable ticker before its first formal
 Watch Cycle. Use this for LXP only if it is still absent from the official
