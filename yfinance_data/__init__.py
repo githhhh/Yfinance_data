@@ -391,7 +391,9 @@ def _enrich_signal_eps(pool: pd.DataFrame) -> pd.DataFrame:
 def supplement_latest_pool_signal_eps() -> dict[str, object]:
     """Refresh missing signal EPS in the latest pool selected by snapshot_date."""
     path, snapshot_date = _latest_pool_path_by_snapshot_date()
-    pool = pd.read_csv(path, dtype={"code": str}, keep_default_na=False, na_values=[""], encoding="utf-8-sig")
+    # EPS-only maintenance must not change the source prices later frozen by Watch.
+    pool = pd.read_csv(path, dtype={"code": str}, keep_default_na=False, na_values=[""],
+                       encoding="utf-8-sig", float_precision="round_trip")
     before = _signal_eps_missing_count(pool)
     enriched = _enrich_signal_eps(pool)
     _validate_eps_publication_contract(enriched)
@@ -584,7 +586,8 @@ class BreakoutFollowPoolRun:
             raise ValueError(f"BF {self.name} Pool 与本轮快照不一致") from exc
         if current_digest != self._published_digest:
             raise ValueError(f"BF {self.name} Pool 与本轮快照不一致")
-        pool = pd.read_csv(self.path, dtype={"code": str}, keep_default_na=False, na_values=[""], encoding="utf-8-sig")
+        pool = pd.read_csv(self.path, dtype={"code": str}, keep_default_na=False, na_values=[""],
+                           encoding="utf-8-sig", float_precision="round_trip")
         _validate_eps_publication_contract(pool)
         return pool
 
