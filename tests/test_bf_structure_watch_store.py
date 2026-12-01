@@ -218,3 +218,134 @@ def test_same_mode_retry_owns_prior_structure_commit(official):
     prepare(official, "2026-11-27", payload([], failures={"B": "ValueError"})).commit()
     assert git(root, "rev-parse", "HEAD") == git(root, "rev-parse", "origin/main")
     assert structure.load_structure_watch(root)["status"] == "UNAVAILABLE"
+
+
+@pytest.fixture
+def revision_baseline(official):
+    root, _, _ = official
+    pool_path = root / structure.POOL_PATHS["complete"]
+    path = write_pool(root, latest_close=100.)
+    date, digest = watch.pool_identity(pd.read_csv(path))
+    raw = watch.watch_frame([{
+        "code": "OUT", "watch_cycle_id": "OUT:2026-11-23", "phase": "OBSERVING",
+        "original_ceiling": 12.670000076293945, "original_pool_date": "2026-11-20",
+        "events": [{"id": "POOL_EXIT:2026-11-23", "type": "POOL_EXIT", "week": "2026-11-23"}],
+        "download_hold_reason": "manually held",
+    }], snapshot_date=date, pool_codes_hash=digest)
+    watch_path = root / watch.WATCH_COMPLETE
+    raw.to_csv(watch_path, index=False, encoding="utf-8-sig", lineterminator="\r\n")
+    git(root, "add", "--", str(path), str(watch_path))
+    git(root, "commit", "-m",
+        f"Official Complete\n\nWatch-Source-Date: {date}\nWatch-Codes-SHA256: {digest}\nWatch-BF-Version: 0.0.2")
+    git(root, "push", "origin", "main")
+    return official, pool_path, watch_path
+
+
+def prepare_revision(official, *, code="POOL", date="2026-11-27", bf_version="0.0.2", midweek=False):
+    _, _, authority = official
+    run = (authority.BreakoutFollowPoolRun.midweek() if midweek
+           else authority.BreakoutFollowPoolRun.weekend())
+    candidate = pd.DataFrame([dict(code=code, snapshot_date=date, latest_close=104.)])
+    assert run.prepare_complete_revision(candidate, bf_version=bf_version) == date
+    run.save_snapshot(candidate, bf_version=bf_version)
+    run.register_structure_companion(payload([row("NOT-IN-POOL")]))
+    return run
+
+
+def test_complete_revision_reuses_unmodified_watch_and_paired_publisher(revision_baseline):
+    official, pool_path, watch_path = revision_baseline
+    root, _, _ = official
+    old_pool, old_watch = pool_path.read_bytes(), watch_path.read_bytes()
+    old_pair = watch.published_watch_record(root)
+    run = prepare_revision(official)
+    assert pool_path.read_bytes() == old_pool
+    assert watch_path.read_bytes() == old_watch
+    assert run.ensure_current_snapshot().iloc[0]["latest_close"] == 104.
+    run.commit()
+    assert watch_path.read_bytes() == old_watch
+    pair = watch.published_watch_record(root)
+    assert pair["pair_sha"] != old_pair["pair_sha"]
+    assert {k: v for k, v in pair.items() if k != "pair_sha"} == {
+        k: v for k, v in old_pair.items() if k != "pair_sha"}
+    assert watch.held_watch_codes(root) == ["OUT"]
+    assert structure.load_structure_watch(root)["status"] == "AVAILABLE"
+    assert set(git(root, "show", "--format=", "--name-only", "HEAD").splitlines()) == {
+        structure.POOL_PATHS["complete"], structure.STRUCTURE_PATH, structure.STRUCTURE_META_PATH}
+    head = git(root, "rev-parse", "HEAD")
+    prepare_revision(official).commit()
+    assert git(root, "rev-parse", "HEAD") == head
+    assert watch.resolve_exit_watch_context(root, snapshot_date="2026-12-04",
+                                            midweek=False, bf_version="0.0.2")["mode"] == "normal"
+    assert watch.resolve_exit_watch_context(root, snapshot_date="2026-11-30",
+                                            midweek=True, bf_version="0.0.2")["mode"] == "normal"
+
+
+@pytest.mark.parametrize("options", [
+    {"code": "DIFFERENT"}, {"date": "2026-11-20"}, {"date": "2026-11-26"},
+    {"date": "2026-12-04"}, {"bf_version": "0.0.1"}, {"bf_version": "0.0.3"}, {"midweek": True},
+])
+def test_complete_revision_rejects_out_of_scope_snapshot(revision_baseline, options):
+    official, pool_path, watch_path = revision_baseline
+    root, _, _ = official
+    old = (pool_path.read_bytes(), watch_path.read_bytes(), git(root, "rev-parse", "origin/main"))
+    with pytest.raises(RuntimeError, match="Complete revision"):
+        prepare_revision(official, **options)
+    assert (pool_path.read_bytes(), watch_path.read_bytes(), git(root, "rev-parse", "origin/main")) == old
+
+
+def test_complete_revision_rejects_changed_watch_before_pool_replacement(revision_baseline):
+    official, pool_path, watch_path = revision_baseline
+    root, _, authority = official
+    old_pool = pool_path.read_bytes()
+    run = prepare_revision(official)
+    authority.set_download_hold("OUT", "OUT:2026-11-23", "new hold")
+    head, official_watch = git(root, "rev-parse", "HEAD"), watch_path.read_bytes()
+    with pytest.raises(RuntimeError, match="pair changed"):
+        run.commit()
+    assert git(root, "rev-parse", "origin/main") == head
+    assert pool_path.read_bytes() == old_pool
+    assert watch_path.read_bytes() == official_watch
+
+
+def test_complete_revision_rejects_corrupt_published_pair(revision_baseline):
+    official, _, watch_path = revision_baseline
+    root, _, _ = official
+    watch_path.write_text("corrupt")
+    git(root, "add", "--", str(watch_path))
+    git(root, "commit", "-m", "Unpaired Watch")
+    git(root, "push", "origin", "main")
+    with pytest.raises(RuntimeError, match="paired official Watch"):
+        prepare_revision(official)
+
+
+def test_complete_revision_preserves_published_eps_and_requires_evidence_for_new_signal(official):
+    from eps_pit import EPSResult, EPSStatus
+    from eps_pit.store import EPSPITStore
+
+    _, _, authority = official
+    date = "2026-11-27"
+    previous = pd.DataFrame([
+        dict(code="KEPT", signal=True, eps_yoy_growth=None, eps_yoy_growth_source=None,
+             eps_yoy_growth_status="expected_unavailable",
+             eps_yoy_growth_missing_reason="NO_QUARTERLY_EPS", eps_growth_type=None),
+        dict(code="NEW", signal=False),
+    ])
+    updated = pd.DataFrame([dict(code=code, signal=True, snapshot_date=date, eps_yoy_growth=900.)
+                            for code in ("KEPT", "NEW")])
+    store = EPSPITStore(authority._pit_store_path())
+    store.upsert(EPSResult(code="NEW", snapshot_date="2026-11-28", status=EPSStatus.RESOLVED,
+                           eps_yoy_growth=99., source="PIT", effective_date="2026-11-28"))
+    with pytest.raises(ValueError, match="unresolved"):
+        authority._validate_eps_publication_contract(
+            authority._enrich_complete_revision_eps(updated, previous, source_date=date))
+    store.upsert(EPSResult(code="NEW", snapshot_date=date, status=EPSStatus.RESOLVED,
+                           eps_yoy_growth=42., source="PIT", effective_date=date))
+    path = Path(authority._pit_store_path())
+    before = path.read_bytes()
+    revised = authority._enrich_complete_revision_eps(updated, previous, source_date=date)
+    authority._validate_eps_publication_contract(revised)
+    kept, new = revised.to_dict("records")
+    assert kept["eps_yoy_growth_status"] == "expected_unavailable"
+    assert kept["eps_yoy_growth_missing_reason"] == "NO_QUARTERLY_EPS"
+    assert pd.isna(kept["eps_yoy_growth"]) and new["eps_yoy_growth"] == 42.
+    assert path.read_bytes() == before

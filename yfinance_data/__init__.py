@@ -6,6 +6,7 @@ the compatibility API use the same current-left business rules.
 
 from __future__ import annotations
 
+import io
 import logging
 import os
 import subprocess
@@ -20,7 +21,7 @@ from pool_exit_watch_store import (COLUMNS, WATCH_COMPLETE, WATCH_MIDWEEK, pool_
     published_complete_pools, official_watch_for_week, watch_was_ever_published,
     watch_frame, read_watch_frame, parse_watch_csv, published_watch_state, inherit_download_holds,
     active_watch_codes, published_watch_record, bf_version_tuple, commit_bf_version,
-    resolve_exit_watch_context, official_watch_record_for_week)
+    resolve_exit_watch_context, official_watch_record_for_week, validate_complete_revision)
 from bf_snapshot import (
     BreakoutFollowPoolKind,
     classify_breakout_follow_pool,
@@ -392,6 +393,33 @@ def _enrich_signal_eps(pool: pd.DataFrame) -> pd.DataFrame:
     return enriched
 
 
+def _enrich_complete_revision_eps(pool: pd.DataFrame, official: pd.DataFrame, *,
+                                  source_date: str) -> pd.DataFrame:
+    """Keep published EPS facts and resolve new signals from the same-date PIT store."""
+    if "signal" not in pool.columns:
+        return pool
+    _validate_eps_publication_contract(official)
+    revised = pool.copy()
+    columns = list(EPS_PUBLICATION_COLUMNS)
+    signals = revised["signal"].map(_is_truthy)
+    old_signals = official.loc[official["signal"].map(_is_truthy)].set_index("code")
+    retained = signals & revised["code"].isin(old_signals.index)
+    new_signals = signals & ~retained
+    for col in columns:
+        revised[col] = revised[col].astype(object) if col in revised else pd.NA
+        if retained.any():
+            revised.loc[retained, col] = revised.loc[retained, "code"].map(old_signals[col])
+    if new_signals.any():
+        # Untrusted preview EPS must not trigger a live refresh or be written
+        # into PIT. A cache miss fails the normal EPS publication contract.
+        cached = enrich_pool_with_signal_eps(
+            revised.loc[new_signals].drop(columns=columns), csv_path=_pit_store_path(),
+            mode=EPSResolveMode.REPLAY, refresh_missing=False, observation_date=source_date,
+        )
+        revised.loc[new_signals, columns] = cached[columns]
+    return revised
+
+
 def supplement_latest_pool_signal_eps() -> dict[str, object]:
     """Refresh missing signal EPS in the latest pool selected by snapshot_date."""
     path, snapshot_date = _latest_pool_path_by_snapshot_date()
@@ -550,6 +578,8 @@ class BreakoutFollowPoolRun:
         self._watch_companion: dict | None = None
         self._structure_companion: dict | None = None
         self._published_bf_version = "0.0.1"
+        self._complete_revision: dict | None = None
+        self._revision_workspace: tempfile.TemporaryDirectory | None = None
 
     @classmethod
     def weekend(cls) -> "BreakoutFollowPoolRun":
@@ -567,31 +597,69 @@ class BreakoutFollowPoolRun:
     def path(self) -> str:
         return BREAKOUT_FOLLOW_POOL_MIDWEEK_PATH if self._midweek else BREAKOUT_FOLLOW_POOL_PATH
 
+    @property
+    def _snapshot_path(self) -> str:
+        if self._revision_workspace is not None:
+            return str(Path(self._revision_workspace.name) / Path(self.path).name)
+        return self.path
+
+    def prepare_complete_revision(self, pool: pd.DataFrame, *, bf_version: str) -> str:
+        """Capture the existing pair before enrichment or other writes."""
+        if self._midweek or self._published_digest is not None or self._complete_revision is not None:
+            raise RuntimeError("Complete revision requires a new Complete Pool run")
+        self._complete_revision = validate_complete_revision(DATA_ROOT, pool, bf_version=bf_version)
+        return self._complete_revision["source"]
+
+    def discard_complete_revision(self) -> None:
+        if self._revision_workspace is not None:
+            self._revision_workspace.cleanup()
+            self._revision_workspace = None
+
     def save_snapshot(self, pool: pd.DataFrame, *, bf_version: str | None = None) -> None:
         version = bf_version or "0.0.1"
         _assert_bf_version(version)
+        revision = self._complete_revision
+        if revision is not None:
+            if self._published_digest is not None:
+                raise RuntimeError("Complete revision Pool is already staged")
+            validate_complete_revision(DATA_ROOT, pool, bf_version=version,
+                                       baseline_pair_sha=revision["pair_sha"])
         self._published_bf_version = version
         # Weekend and midweek intentionally share this exact publication path:
         # structure -> LIVE EPS PIT + industry -> publication invariant -> CSV.
         candidate_codes = _pool_codes(pool)
         _reject_empty_pool_overwrite(self.path, candidate_codes, name=self.name)
-        pool = _enrich_signal_eps(pool)
+        if revision is None:
+            pool = _enrich_signal_eps(pool)
+        else:
+            published_pool = subprocess.check_output(
+                ["git", "-C", DATA_ROOT, "show", f'{revision["pair_sha"]}:us/breakout_follow_pool.csv'])
+            official = pd.read_csv(io.BytesIO(published_pool), dtype={"code": str},
+                                   keep_default_na=False, na_values=[""], float_precision="round_trip")
+            pool = _enrich_complete_revision_eps(pool, official, source_date=revision["source"])
         pool = enrich_pool_with_industry(pool)
         pool = _ensure_pool_industry_columns(pool)
         _validate_eps_publication_contract(pool)
-        _write_pool_snapshot_atomically(pool, self.path)
-        self._published_digest = _snapshot_digest(self.path)
+        if revision is not None:
+            self._revision_workspace = tempfile.TemporaryDirectory(
+                prefix=".bf-revision-", dir=Path(self.path).parent)
+        try:
+            _write_pool_snapshot_atomically(pool, self._snapshot_path)
+            self._published_digest = _snapshot_digest(self._snapshot_path)
+        except Exception:
+            self.discard_complete_revision()
+            raise
 
     def ensure_current_snapshot(self) -> pd.DataFrame:
         if self._published_digest is None:
             raise RuntimeError(f"BF {self.name} Pool 本轮快照尚未成功写入")
         try:
-            current_digest = _snapshot_digest(self.path)
+            current_digest = _snapshot_digest(self._snapshot_path)
         except OSError as exc:
             raise ValueError(f"BF {self.name} Pool 与本轮快照不一致") from exc
         if current_digest != self._published_digest:
             raise ValueError(f"BF {self.name} Pool 与本轮快照不一致")
-        pool = pd.read_csv(self.path, dtype={"code": str}, keep_default_na=False, na_values=[""],
+        pool = pd.read_csv(self._snapshot_path, dtype={"code": str}, keep_default_na=False, na_values=[""],
                            encoding="utf-8-sig", float_precision="round_trip")
         _validate_eps_publication_contract(pool)
         return pool
@@ -625,6 +693,8 @@ class BreakoutFollowPoolRun:
                            bf_version: str | None = None, baseline_pair_sha: str | None = None,
                            rebaseline: bool = False) -> None:
         """Bind one prepared CSV to this run's published Pool."""
+        if self._complete_revision is not None:
+            raise RuntimeError("Complete revision preserves the published Watch")
         bf_version = bf_version or "0.0.1"
         _assert_bf_version(bf_version)
         if bf_version != self._published_bf_version:
@@ -690,7 +760,7 @@ class BreakoutFollowPoolRun:
                     raise RuntimeError("dirty Structure Watch file; recovery required")
         if not exists and self._structure_companion is None:
             return None
-        pool_raw = Path(self.path).read_bytes()
+        pool_raw = Path(self._snapshot_path).read_bytes()
         if sha256(pool_raw).hexdigest() != self._published_digest:
             raise RuntimeError("BF Pool changed before locked Structure Watch publication")
         source, _ = pool_identity(self.ensure_current_snapshot())
@@ -718,6 +788,9 @@ class BreakoutFollowPoolRun:
 
     def commit(self) -> None:
         pool = self.ensure_current_snapshot()
+        if self._complete_revision is not None:
+            self._commit_complete_revision()
+            return
         target = WATCH_MIDWEEK if self._midweek else WATCH_COMPLETE
         art = self._watch_companion
         if art is None:
@@ -797,6 +870,41 @@ class BreakoutFollowPoolRun:
                 pair["source"], pair["digest"]) != (art["date"], art["digest"]):
                 raise RuntimeError("published BF rebaseline pair verification failed")
         self._watch_companion = None
+        self._structure_companion = None
+
+    def _commit_complete_revision(self) -> None:
+        if self._revision_workspace is None or self._structure_companion is None:
+            raise RuntimeError("Complete revision requires a staged Pool and Structure Watch")
+        revision = self._complete_revision
+        root = Path(DATA_ROOT)
+        complete_pool = Path(self.path)
+
+        def prepare_locked_revision() -> None:
+            pool = self.ensure_current_snapshot()
+            validate_complete_revision(root, pool, bf_version=self._published_bf_version,
+                                       baseline_pair_sha=revision["pair_sha"])
+            baseline = revision["pair_sha"]
+            # Match Git bytes directly, including the CSV encoding and line endings.
+            for path in (complete_pool.relative_to(root).as_posix(), WATCH_COMPLETE):
+                official = subprocess.check_output(["git", "show", f"{baseline}:{path}"], cwd=root)
+                if ((root / path).read_bytes() != official or subprocess.run(
+                    ["git", "diff", "--cached", "--quiet", baseline, "--", path],
+                    cwd=root, check=False,
+                ).returncode != 0):
+                    raise RuntimeError(f"Complete revision refuses a dirty published file: {path}")
+            artifacts = self._locked_structure_artifacts()
+            os.replace(self._snapshot_path, self.path)
+            if artifacts is not None:
+                replace_artifacts(root, *artifacts)
+
+        # The old official Pool supplies the same date/member trailers as the revision.
+        _commit_pool(
+            self.path, extra_paths=[str(root / path) for path in
+                                    (WATCH_COMPLETE, STRUCTURE_PATH, STRUCTURE_META_PATH)],
+            before_stage=prepare_locked_revision, bf_version=self._published_bf_version,
+        )
+        self.discard_complete_revision()
+        self._complete_revision = None
         self._structure_companion = None
 
 

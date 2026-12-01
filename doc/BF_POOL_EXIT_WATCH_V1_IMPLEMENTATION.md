@@ -26,6 +26,22 @@ At commit, under the existing managed Git lock, the remote is refreshed and
 the Watch version is compared **before os.replace**. Changed versions fail with
 an explicit rerun requirement. No automatic rebase, merge or repair.
 
+### Revision of a published Complete snapshot
+
+The explicit Complete revision entry point binds a staged Pool to the latest
+published Complete pair. The actual snapshot date, BF version, exact Pool
+membership and member digest must all match. This path preserves the published
+Exit Watch CSV bytes, including every Cycle, frozen anchor, event and manual
+hold. The weekly Diff and rebaseline paths keep their existing rules.
+Continuing signals retain their published EPS facts. Newly promoted signals
+require same-date PIT evidence. The revision does not refresh online EPS.
+
+The same managed Git publisher fetches the remote under its existing lock and
+rechecks the captured pair SHA before replacing the staged Pool. A changed pair,
+invalid publication or dirty local pair refuses the revision. The Pool commit
+retains the pair trailers and includes the applicable Structure Watch and Meta
+generated from the final staged Pool bytes.
+
 Only manual workflow_dispatch downloads may supply a temporary
 \`exclude_tickers\` list to skip an unavailable ticker before its first formal
 Watch Cycle. Use this for LXP only if it is still absent from the official

@@ -288,6 +288,25 @@ def published_watch_state(data_root: str | Path = ".") -> tuple[list[dict], str 
     return pair["rows"], pair["pair_sha"], pair["source"], pair["digest"]
 
 
+def validate_complete_revision(data_root, pool, *, bf_version, baseline_pair_sha=None) -> dict:
+    """Bind a revision to the latest published Complete pair, with identical membership."""
+    root = Path(data_root)
+    bf_version_tuple(bf_version)
+    if not (root / ".git").exists():
+        raise RuntimeError("Complete revision requires a published Git pair")
+    pinned = _git(root, "rev-parse", "origin/main").decode().strip()
+    pair = published_watch_record(root, ref=pinned)
+    if baseline_pair_sha is not None and pair["pair_sha"] != baseline_pair_sha:
+        raise RuntimeError("Complete revision pair changed since preparation")
+    source, digest = pool_identity(pool)
+    if source != pair["source"] or bf_version != pair["bf_version"]:
+        raise RuntimeError("Complete revision requires the latest published date and BF version")
+    official = _pool_record(root, pinned)
+    if digest != pair["digest"] or set(pool["code"]) != {r["code"] for r in official["rows"]}:
+        raise RuntimeError("Complete revision requires unchanged Pool membership")
+    return pair
+
+
 def resolve_exit_watch_context(data_root, *, snapshot_date: str, midweek: bool,
                                bf_version: str, rebaseline_authorized: bool = False) -> dict:
     """Resolve strict same-generation history or an authorized Complete cutover."""
