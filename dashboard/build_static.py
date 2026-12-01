@@ -251,7 +251,7 @@ def _buy_point_date(row: dict[str, Any]) -> str | None:
     candidate_price = row.get("ibd_candidate_price")
     extra = _candidate_extra(row.get("ibd_candidate_extra"))
 
-    if rule in {"ceiling", "ceiling_breakout"}:
+    if rule in {"ceiling", "ceiling_breakout", "ceiling_reclaim"}:
         # A carried candidate can outlive the current scan's ceiling. Only attach
         # the current ceiling date when it still describes this exact buy point.
         if _same_price(candidate_price, row.get("ceiling")):
@@ -520,6 +520,7 @@ def build_dashboard_payload(
                 "All",
                 "ceiling",
                 "ceiling_pullback",
+                "ceiling_reclaim",
                 "ma10_pullback",
                 "ma10_touch_confirm",
                 "pivot",
@@ -647,6 +648,8 @@ def build_site(
     )
     # Independent Watch payload; never disturb the original dashboard.json.
     watch_payload = build_watch_payload(PROJECT_ROOT)
+    from bf_structure_watch_store import load_structure_watch
+    watch_payload["structure"] = load_structure_watch(PROJECT_ROOT, watch_payload)
     (data_dir / "pool_exit_watch.json").write_text(
         json.dumps(watch_payload, ensure_ascii=False, default=str, separators=(",", ":")),
         encoding="utf-8")

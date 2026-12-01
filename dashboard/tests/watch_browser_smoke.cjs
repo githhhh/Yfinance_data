@@ -140,7 +140,14 @@ const waitForServer = async () => {
       await page.route("**/data/pool_exit_watch.json",route=>route.fulfill({
         status:200,contentType:"application/json",
         body:JSON.stringify({available:true,complete:rows,midweek:[row("OLD")],
-          dates:{complete:snap,midweek:"2026-10-28"},midweek_fallback:true})
+          dates:{complete:snap,midweek:"2026-10-28"},midweek_fallback:true,
+          structure:{status:"AVAILABLE",meta:{snapshot_date:"2026-11-09",snapshot_kind:"midweek",pre_breakout_alert_min_pct:-5,scanned_count:6,excluded_count:0},
+            rows:[
+              {code:"NEAR",state:"AWAITING_BREAKOUT",ceiling:100,latest_close:100,vs_ceiling_pct:0,default_visible:true,current_events:[],ceiling_date:"2026-10-26",gap_weeks:0,exit_link_available:true},
+              {code:"FAR",state:"AWAITING_BREAKOUT",ceiling:100,latest_close:80,vs_ceiling_pct:-20,default_visible:false,current_events:[]},
+              {code:"WAIT",state:"AWAITING_POOL_ENTRY",ceiling:100,latest_close:105,vs_ceiling_pct:5,default_visible:true,current_events:[],gap_weeks:1,exit_link_available:true,exit_phase:"PROVISIONAL_OUT",exit_original_ceiling:90},
+              {code:"END",state:"TREND_ENDED",default_visible:false,current_events:[]}
+            ]}})
       }));
       await page.goto("http://127.0.0.1:8766/pool-exit-watch.html",{waitUntil:"networkidle"});
       assert.equal(await page.locator("#rows tr[data-code]").count(),17);
@@ -237,12 +244,12 @@ const waitForServer = async () => {
         "Stale Midweek is marked as Complete fallback");
       assert.equal(await page.locator("#rows tr[data-code]").count(),17);
       assert.equal(await page.locator('#rows tr[data-code="OLD"]').count(),0);
-      const visibleColumns=await page.locator(".watch-table thead th").evaluateAll(nodes=>nodes.filter(n=>getComputedStyle(n).display!=="none").length);
+      const visibleColumns=await page.locator("#list-shell .watch-table thead th").evaluateAll(nodes=>nodes.filter(n=>getComputedStyle(n).display!=="none").length);
       assert.equal(visibleColumns,width>=521?5:width>=360?4:3,
         "Watch must allocate widths before removing columns at "+width+"px");
       const dims=await page.evaluate(()=>{
         const shell=document.getElementById("list-shell");
-        const table=document.querySelector(".watch-table");
+        const table=document.querySelector("#list-shell .watch-table");
         return {body:document.documentElement.scrollWidth,viewport:innerWidth,
           shellWidth:shell.clientWidth,shellScroll:shell.scrollWidth,
           tableWidth:table.getBoundingClientRect().width,
@@ -252,6 +259,23 @@ const waitForServer = async () => {
       });
       assert(dims.body<=dims.viewport+1,"Watch page-wide overflow at "+width+"px: "+JSON.stringify(dims));
       assert(dims.shellScroll<=dims.shellWidth+1,"Watch table scrolls sideways at "+width+"px: "+JSON.stringify(dims));
+      await page.locator("#view-structure").click();
+      assert.equal(await page.locator("#structure-rows tr[data-structure-code]").count(),2);
+      assert((await page.locator("#structure-asof").innerText()).includes("2026-11-09 · MIDWEEK · Provisional"));
+      const limitedRow=page.locator('#structure-rows tr[data-structure-code="WAIT"]');
+      assert((await limitedRow.innerText()).includes("Awaiting Pool Entry *"),
+        "Evidence-limited structure must be marked even without a current event");
+      await limitedRow.click();
+      assert((await page.locator("#structure-detail").innerText()).includes("frozen Ceiling $90.00"));
+      assert((await page.locator("#structure-detail").innerText()).includes("Evidence limited"));
+      await page.locator("#structure-state").selectOption("ALL");
+      assert.equal(await page.locator("#structure-rows tr[data-structure-code]").count(),4);
+      await page.locator('[data-structure-filter="NEAR_BREAKOUT"]').click();
+      assert.equal(await page.locator("#structure-rows tr[data-structure-code]").count(),1);
+      assert.equal(await page.locator('#structure-rows tr[data-structure-code="NEAR"]').count(),1);
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await page.locator("#view-exit").click();
+      assert((await page.locator("#asof").innerText()).includes("Midweek unavailable/stale"));
       assert.equal(errors.length,0,"Browser errors: "+errors.join(","));
       await page.close();
     }

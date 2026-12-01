@@ -18,7 +18,7 @@ import pandas as pd
 
 from pool_exit_watch_store import (COLUMNS, WATCH_COMPLETE, WATCH_MIDWEEK, pool_identity,
     published_complete_pools, official_watch_for_week, watch_was_ever_published,
-    watch_frame, parse_watch_csv, published_watch_state, inherit_download_holds,
+    watch_frame, read_watch_frame, parse_watch_csv, published_watch_state, inherit_download_holds,
     active_watch_codes, published_watch_record, bf_version_tuple, commit_bf_version,
     resolve_exit_watch_context, official_watch_record_for_week)
 from bf_snapshot import (
@@ -30,6 +30,10 @@ from bf_snapshot import (
     monday_of_week,
 )
 from dashboard.services.bf_midweek_review import build_midweek_review_for_snapshots
+from bf_structure_watch_store import (
+    STRUCTURE_PATH, STRUCTURE_META_PATH, build_artifacts, latest_pool_identity,
+    previous_structure_date, replace_artifacts,
+)
 from eps_pit import EPSResolveMode, EPSStatus, SignalEPSLookup, enrich_pool_with_signal_eps, get_signal_eps
 from .pool_industry import enrich_pool_with_industry, load_industry_lookup
 
@@ -391,7 +395,9 @@ def _enrich_signal_eps(pool: pd.DataFrame) -> pd.DataFrame:
 def supplement_latest_pool_signal_eps() -> dict[str, object]:
     """Refresh missing signal EPS in the latest pool selected by snapshot_date."""
     path, snapshot_date = _latest_pool_path_by_snapshot_date()
-    pool = pd.read_csv(path, dtype={"code": str}, keep_default_na=False, na_values=[""], encoding="utf-8-sig")
+    # EPS-only maintenance must not change the source prices later frozen by Watch.
+    pool = pd.read_csv(path, dtype={"code": str}, keep_default_na=False, na_values=[""],
+                       encoding="utf-8-sig", float_precision="round_trip")
     before = _signal_eps_missing_count(pool)
     enriched = _enrich_signal_eps(pool)
     _validate_eps_publication_contract(enriched)
@@ -542,6 +548,7 @@ class BreakoutFollowPoolRun:
         self._midweek = _midweek
         self._published_digest: str | None = None
         self._watch_companion: dict | None = None
+        self._structure_companion: dict | None = None
         self._published_bf_version = "0.0.1"
 
     @classmethod
@@ -584,7 +591,8 @@ class BreakoutFollowPoolRun:
             raise ValueError(f"BF {self.name} Pool 与本轮快照不一致") from exc
         if current_digest != self._published_digest:
             raise ValueError(f"BF {self.name} Pool 与本轮快照不一致")
-        pool = pd.read_csv(self.path, dtype={"code": str}, keep_default_na=False, na_values=[""], encoding="utf-8-sig")
+        pool = pd.read_csv(self.path, dtype={"code": str}, keep_default_na=False, na_values=[""],
+                           encoding="utf-8-sig", float_precision="round_trip")
         _validate_eps_publication_contract(pool)
         return pool
 
@@ -640,8 +648,7 @@ class BreakoutFollowPoolRun:
         published, version, _, _ = published_watch_state(DATA_ROOT)
         if baseline_pair_sha is not None and baseline_pair_sha != version:
             raise RuntimeError("published Complete pair changed before registration")
-        draft = pd.read_csv(source, dtype={"code": str, "download_hold_reason": str},
-                            keep_default_na=False, encoding="utf-8-sig")
+        draft = read_watch_frame(source)
         if self._midweek:
             # Provisional projection never publishes a manual control value.
             draft["download_hold_reason"] = ""
@@ -659,6 +666,55 @@ class BreakoutFollowPoolRun:
                                       date=date, digest=digest, watch_version=version,
                                       bf_version=bf_version, rebaseline=rebaseline,
                                       sha=sha256(source.read_bytes()).hexdigest())
+
+    def register_structure_companion(self, payload: dict) -> None:
+        """Bind optional observation facts; no physical writes before commit."""
+        if self._published_digest is None or self._structure_companion is not None:
+            raise RuntimeError("Structure Watch requires a published run and one companion")
+        self._structure_companion = payload
+
+    def _locked_structure_artifacts(self):
+        root = Path(DATA_ROOT)
+        paths = (STRUCTURE_PATH, STRUCTURE_META_PATH)
+        # Path ownership alone is not permission to commit an old dirty file.
+        # Check tracked deletions as well as untracked remnants before Watch
+        # is replaced. A repo without the feature is left untouched.
+        exists = any((root / path).exists() for path in paths)
+        if (root / ".git").exists():
+            for path in paths:
+                tracked = subprocess.check_output(
+                    ["git", "-C", DATA_ROOT, "ls-files", "--", path], text=True).strip()
+                if (subprocess.run(["git", "-C", DATA_ROOT, "diff", "--quiet", "HEAD", "--", path],
+                                   check=False).returncode != 0 or
+                        (not tracked and (root / path).exists())):
+                    raise RuntimeError("dirty Structure Watch file; recovery required")
+        if not exists and self._structure_companion is None:
+            return None
+        pool_raw = Path(self.path).read_bytes()
+        if sha256(pool_raw).hexdigest() != self._published_digest:
+            raise RuntimeError("BF Pool changed before locked Structure Watch publication")
+        source, _ = pool_identity(self.ensure_current_snapshot())
+        kind = "midweek" if self._midweek else "complete"
+        # An unreadable other-mode Pool does not authorize overwriting the
+        # optional view or invalidate this run's otherwise valid Pool.
+        try:
+            latest = latest_pool_identity(root)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            logging.warning("Cannot identify latest Structure Watch source: %s", type(exc).__name__)
+            return None
+        if latest != (source, kind) or (previous_structure_date(root) or "") > source:
+            logging.warning("Older BF run does not overwrite the latest Structure Watch")
+            return None
+        if self._structure_companion is None:
+            # Compatible old callers must not leave a matching successful view
+            # masquerading as a newly computed one.
+            payload = {"rejected_count": 0, "excluded_count": 0, "rows": [],
+                       "pre_breakout_alert_min_pct": None,
+                       "failures": {"RUN": "OBSERVATION_NOT_PROVIDED"}}
+        else:
+            payload = self._structure_companion
+        return build_artifacts(payload, pool_raw, kind=kind,
+                               bf_version=self._published_bf_version)
 
     def commit(self) -> None:
         pool = self.ensure_current_snapshot()
@@ -721,14 +777,27 @@ class BreakoutFollowPoolRun:
         extra_paths = [str(published)]
         if art["rebaseline"]:
             extra_paths.append(str(Path(DATA_ROOT) / WATCH_MIDWEEK))
+        structure_paths = [str(Path(DATA_ROOT) / path)
+                           for path in (STRUCTURE_PATH, STRUCTURE_META_PATH)]
+        # Both modes own the same latest-only paths. Keep ownership even if
+        # observation failed or was skipped to allow a valid pending ancestor.
+        extra_paths.extend(structure_paths)
+
+        def prepare_locked_companions():
+            artifacts = self._locked_structure_artifacts()
+            prepare_locked_watch()
+            if artifacts is not None:
+                replace_artifacts(DATA_ROOT, *artifacts)
+
         _commit_pool(self.path, extra_paths=extra_paths,
-                     before_stage=prepare_locked_watch, bf_version=art["bf_version"])
+                     before_stage=prepare_locked_companions, bf_version=art["bf_version"])
         if art["rebaseline"] and (Path(DATA_ROOT) / ".git").exists():
             pair = published_watch_record(DATA_ROOT)
             if pair["bf_version"] != art["bf_version"] or pair["rows"] or (
                 pair["source"], pair["digest"]) != (art["date"], art["digest"]):
                 raise RuntimeError("published BF rebaseline pair verification failed")
         self._watch_companion = None
+        self._structure_companion = None
 
 
 def _assert_bf_version(bf_version: str) -> None:
@@ -923,8 +992,7 @@ def set_download_hold(code: str, watch_cycle_id: str, reason: str) -> None:
         pair = published_watch_record(root)
         official, source, digest = pair["rows"], pair["source"], pair["digest"]
         bf_version = pair["bf_version"]
-        frame = pd.read_csv(target, dtype={"code": str, "download_hold_reason": str},
-                            keep_default_na=False, encoding="utf-8-sig")
+        frame = read_watch_frame(target)
         parse_watch_csv(target)
         matched = [i for i, row in frame.iterrows() if
                    row["code"] == code and row["watch_cycle_id"] == watch_cycle_id]

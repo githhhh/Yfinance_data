@@ -673,3 +673,21 @@ def test_static_review_v2_keeps_out_of_pool_weekend_anchor_and_current_b(tmp_pat
     assert review["NEW"]["review_b_event"] == "NEW BP"
     assert review["NEW"]["review_b_price"] == 50
     assert build_midweek_review(midweek, complete).actionable_codes == ("NEW",)
+
+
+def test_reclaim_carry_preserves_candidate_rule_and_price():
+    complete = pd.DataFrame([_row(
+        "RECLAIM", snapshot_date="2026-07-24", signal=True,
+        status="ACTIONABLE", valid=True, candidate=100, close=104,
+        rule="ceiling_reclaim",
+    )])
+    complete["signal_source"] = "ceiling_breakout"
+    current = pd.DataFrame([_row(
+        "RECLAIM", snapshot_date="2026-07-29", signal=False, close=105,
+    )])
+    result = build_midweek_review(current, complete)
+    review = result.current_review.iloc[0]
+    display = materialize_review_view(result.current_review).iloc[0]
+    assert review["review_signal_origin"] == "CARRY"
+    assert review["review_candidate_price"] == 100
+    assert display["ibd_candidate_rule"] == "ceiling_reclaim"

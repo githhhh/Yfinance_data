@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0c1016">
-<title>BF Exit Watch</title>
+<title>BF Watch</title>
 <link rel="stylesheet" href="./styles.css">
 <style>
 .watch-layout{max-width:1240px;min-width:0;margin:auto;padding:20px 24px 40px}
@@ -126,11 +126,46 @@
  .watch-toolbar select{max-width:94px}
  .watch-event-label{font-size:11px}
 }
+#structure-view[hidden],#exit-view[hidden]{display:none!important}
+.watch-clear[aria-pressed="true"]{border-color:var(--cyan);color:var(--cyan)}
+#structure-view .watch-events{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:8px}
+#structure-view .watch-event{padding:9px}
+#structure-view .watch-event-value{font-size:21px}
+#structure-view .watch-event-label{font-size:11px}
+#structure-detail{display:block;min-height:0;overflow-wrap:anywhere}
+#structure-view .watch-table th:nth-child(1),#structure-view .watch-table td:nth-child(1){width:18%}
+#structure-view .watch-table th:nth-child(2),#structure-view .watch-table td:nth-child(2){width:42%}
+#structure-view .watch-table th:nth-child(3),#structure-view .watch-table td:nth-child(3){width:20%}
+#structure-view .watch-table th:nth-child(4),#structure-view .watch-table td:nth-child(4){width:20%;display:table-cell;text-align:right}
+#structure-view tr[data-structure-code]{cursor:pointer}
+#structure-view tr[data-structure-code][aria-selected="true"] td{background:#172b30}
+@media(max-width:430px){#structure-view .watch-event-label{font-size:10px}#structure-view .watch-event{padding:7px}#structure-view .watch-event-value{font-size:18px}}
 </style>
 </head>
 <body>
 <main class="watch-layout">
  <a class="watch-back" href="./index.html">‹ Back to BF Pool</a>
+ <div class="watch-toolbar" aria-label="Watch view">
+  <div class="watch-toolbar-right"><button type="button" class="watch-clear" id="view-exit" aria-pressed="true">Exit Watch</button>
+  <button type="button" class="watch-clear" id="view-structure" aria-pressed="false">Structure Watch</button></div>
+ </div>
+ <section id="structure-view" hidden>
+  <header class="watch-heading"><div><h1>Structure Watch</h1><p id="structure-asof" class="watch-subtitle">Loading observation…</p></div><div id="structure-count" class="watch-count"></div></header>
+  <section class="watch-events" aria-label="Current structure focus">
+   <button class="watch-event" type="button" data-structure-filter="NEAR_BREAKOUT" aria-pressed="false"><span class="watch-event-label">Awaiting Breakout</span><strong class="watch-event-value" id="structure-near-count">—</strong><span class="watch-event-caption" id="structure-breakout-total">Near Ceiling</span></button>
+   <button class="watch-event" type="button" data-structure-filter="AWAITING_POOL_ENTRY" aria-pressed="false"><span class="watch-event-label">Awaiting Entry</span><strong class="watch-event-value" id="structure-entry-count">—</strong></button>
+   <button class="watch-event" type="button" data-structure-filter="CEILING_LOST" aria-pressed="false"><span class="watch-event-label">Ceiling Lost</span><strong class="watch-event-value" id="structure-lost-count">—</strong></button>
+  </section>
+  <div class="watch-toolbar"><span class="watch-title">Current structure · not in BF Pool</span><div class="watch-toolbar-right">
+    <label class="watch-filter">State <select id="structure-state"><option value="DEFAULT">Focus</option><option value="NEAR_BREAKOUT">Near Breakout</option><option value="ALL">All</option><option value="AWAITING_BREAKOUT">Awaiting Breakout</option><option value="AWAITING_POOL_ENTRY">Awaiting Pool Entry</option><option value="CEILING_LOST">Ceiling Lost</option><option value="TREND_ENDED">Trend Ended</option><option value="STRUCTURE_UNAVAILABLE">Unavailable</option></select></label>
+  </div></div>
+  <div id="structure-summary" class="watch-subtitle"></div>
+  <section id="structure-detail" class="watch-selected" aria-label="Selected current structure"></section>
+  <div class="watch-table-wrap" id="structure-list-shell" role="region" aria-label="Structure Watch observations" tabindex="0">
+    <table class="watch-table"><thead><tr><th>Code</th><th>State / Event</th><th>Ceiling</th><th>Vs</th></tr></thead><tbody id="structure-rows"></tbody></table>
+  </div>
+ </section>
+ <section id="exit-view">
  <header class="watch-heading"><div><h1>Exit Watch</h1><p id="asof" class="watch-subtitle">Loading observation…</p></div><div id="count" class="watch-count"></div></header>
  <section class="watch-events" aria-label="New confirmed events this snapshot">
   <button class="watch-event" type="button" id="confirmed" data-event-filter="PENDING_CONFIRMED" aria-pressed="false"><span class="watch-event-label">Pending Confirmed</span><strong class="watch-event-value" id="confirmed-count">—</strong><span class="watch-event-caption">Native first-confirmation path · after Lost</span></button>
@@ -145,6 +180,7 @@
  <div class="watch-table-wrap" id="list-shell" role="region" aria-label="Exit Watch observations" tabindex="0">
   <table class="watch-table"><thead><tr><th>Code</th><th>Observation</th><th>Vs Old</th><th>Weeks</th><th>Exit reason</th></tr></thead><tbody id="rows"></tbody></table>
  </div>
+ </section>
 </main>
 <script>
 "use strict";
@@ -239,6 +275,65 @@ function pathAge(r,snap){
  var label=done?(n===0?"Lost and Confirm observed in same week; order unknown":"Lost → Confirm: "+n+" calendar week"+(n===1?"":"s")):"Since qualified Lost: "+n+" calendar week"+(n===1?"":"s");
  return {short:n+"W",long:label};
 }
+var structureSelected=null;
+var structureLabels={AWAITING_BREAKOUT:"Awaiting Breakout",AWAITING_POOL_ENTRY:"Awaiting Pool Entry",CEILING_LOST:"Ceiling Lost",TREND_ENDED:"Trend Ended",STRUCTURE_UNAVAILABLE:"Unavailable"};
+function renderStructure(){
+ var s=data&&data.structure||{status:"MISSING",rows:[]},m=s.meta||{},rows=s.rows||[];
+ var filter=$("structure-state").value;
+ var visible=rows.filter(function(r){return filter==="ALL"||(filter==="DEFAULT"?r.default_visible:filter==="NEAR_BREAKOUT"?r.state==="AWAITING_BREAKOUT"&&r.default_visible:r.state===filter)});
+ var available=s.status==="AVAILABLE"||s.status==="EMPTY";
+ var count=function(state,focus){return rows.filter(function(r){return r.state===state&&(!focus||r.default_visible)}).length};
+ $("structure-near-count").textContent=available?count("AWAITING_BREAKOUT",true):"—";
+ $("structure-breakout-total").textContent=available?"Near / "+count("AWAITING_BREAKOUT",false)+" total":"Near Ceiling";
+ $("structure-entry-count").textContent=available?count("AWAITING_POOL_ENTRY",false):"—";
+ $("structure-lost-count").textContent=available?count("CEILING_LOST",false):"—";
+ document.querySelectorAll("[data-structure-filter]").forEach(function(b){b.setAttribute("aria-pressed",String(filter===b.dataset.structureFilter))});
+ $("structure-asof").textContent=(m.snapshot_date||"No snapshot")+" · "+(m.snapshot_kind||"").toUpperCase()+(m.snapshot_kind==="midweek"?" · Provisional":"")+" · "+s.status;
+ $("structure-count").textContent=visible.length+" / "+rows.length;
+ var counts=Object.keys(structureLabels).map(function(k){return structureLabels[k]+": "+rows.filter(function(r){return r.state===k}).length;});
+ $("structure-summary").textContent=available?counts.join(" · ")+" · Focus ≥ "+m.pre_breakout_alert_min_pct+"% · Scanned "+m.scanned_count+" · Excluded "+m.excluded_count:(m.failure_details||"Current observation unavailable");
+ $("structure-rows").innerHTML=visible.length?visible.map(function(r){
+  var ev=(r.current_events||[]).join(" · ");
+  var limited=r.gap_weeks?'<span title="Missing market weeks: evidence limited" aria-label="Evidence limited"> *</span>':"";
+  return '<tr data-structure-code="'+esc(r.code)+'" tabindex="0" aria-selected="'+(structureSelected===r.code?"true":"false")+'"><td class="watch-code">'+esc(r.code)+'</td><td>'+esc(structureLabels[r.state])+limited+(ev?'<small class="watch-row-sub">'+esc(ev)+'</small>':"")+'</td><td>'+esc(money(r.ceiling))+'</td><td>'+esc(pct(r.vs_ceiling_pct))+'</td></tr>';
+ }).join(""):'<tr><td colspan="4" class="watch-no-rows">'+esc(s.status==="AVAILABLE"?"No matching observations":s.status==="EMPTY"?"No observations":s.status)+'</td></tr>';
+ var r=visible.find(function(row){return row.code===structureSelected});
+ if(!r){structureSelected=null;$("structure-detail").textContent="Select a ticker to inspect the current structure.";return;}
+ var parts=["Ceiling "+money(r.ceiling)+" · formed "+(r.ceiling_date||"—"),"Close "+money(r.latest_close),"Breakout "+(r.breakout_date||"—"),"Lost "+(r.last_loss_date||"—"),"Reclaim "+(r.last_reclaim_date||"—"),"Trade pullback touch "+(r.pullback_touch_date||"—"),"Trade pullback confirmation "+(r.pullback_confirm_date||"—"),(r.pullback_confirm_date?"Trade confirmed high ":"Trade pending high ")+money(r.pending_high),"Trend ended "+(r.trend_end_date||"—")];
+ if(r.gap_weeks)parts.push("Evidence limited · "+r.gap_weeks+" missing market weeks");
+ if(r.unavailable_reason)parts.push(r.unavailable_reason);
+ if(!r.exit_link_available)parts.push("Exit Watch association unavailable");
+ else if(r.exit_phase)parts.push("Exit Watch · "+r.exit_phase+" · frozen Ceiling "+money(r.exit_original_ceiling));
+ $("structure-detail").innerHTML='<strong>'+esc(r.code)+'</strong><div class="watch-timeline">'+parts.map(function(p){return '<span class="watch-node">'+esc(p)+'</span>'}).join("")+'</div>';
+}
+function switchWatchView(structure){
+ $("structure-view").hidden=!structure;$("exit-view").hidden=structure;
+ $("view-exit").setAttribute("aria-pressed",String(!structure));
+ $("view-structure").setAttribute("aria-pressed",String(structure));
+ if(structure)renderStructure();
+}
+$("view-exit").addEventListener("click",function(){switchWatchView(false)});
+$("view-structure").addEventListener("click",function(){switchWatchView(true)});
+$("structure-state").addEventListener("change",renderStructure);
+document.querySelectorAll("[data-structure-filter]").forEach(function(b){b.addEventListener("click",function(){
+ $("structure-state").value=$("structure-state").value===b.dataset.structureFilter?"DEFAULT":b.dataset.structureFilter;renderStructure();
+})});
+$("structure-list-shell").addEventListener("keydown",function(e){
+ if(e.key!=="ArrowDown"&&e.key!=="ArrowUp")return;
+ var visible=Array.from(document.querySelectorAll("#structure-rows tr[data-structure-code]"));
+ if(!visible.length)return;e.preventDefault();
+ var i=visible.findIndex(function(r){return r.dataset.structureCode===structureSelected});
+ var n=i<0?(e.key==="ArrowDown"?0:visible.length-1):Math.max(0,Math.min(visible.length-1,i+(e.key==="ArrowDown"?1:-1)));
+ structureSelected=visible[n].dataset.structureCode;renderStructure();
+ var tr=Array.from(document.querySelectorAll("#structure-rows tr[data-structure-code]")).find(function(r){return r.dataset.structureCode===structureSelected});
+ if(tr)tr.scrollIntoView({block:"nearest"});
+});
+function selectStructure(e){
+ var tr=e.target.closest("tr[data-structure-code]");if(!tr)return;
+ structureSelected=tr.dataset.structureCode;renderStructure();
+}
+$("structure-rows").addEventListener("click",selectStructure);
+$("structure-rows").addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();selectStructure(e)}});
 function visibleSource(){
  var period=$("period").value;
  var fallback=period==="midweek"&&data.midweek_fallback;
@@ -300,7 +395,7 @@ $("period").addEventListener("change",function(){eventFilter=null;rerender()});
 $("reason").addEventListener("change",rerender);
 $("clear").addEventListener("click",function(){eventFilter=null;rerender()});
 document.querySelectorAll("[data-event-filter]").forEach(function(b){b.addEventListener("click",function(){eventFilter=eventFilter===b.dataset.eventFilter?null:b.dataset.eventFilter;rerender()})});
-fetch("./data/pool_exit_watch.json",{cache:"no-store"}).then(function(r){if(!r.ok)throw Error("Watch unavailable");return r.json()}).then(function(v){data=v;rerender()}).catch(function(){data={available:false,complete:[],midweek:[],dates:{}};rerender()});
+fetch("./data/pool_exit_watch.json",{cache:"no-store"}).then(function(r){if(!r.ok)throw Error("Watch unavailable");return r.json()}).then(function(v){data=v;rerender();renderStructure()}).catch(function(){data={available:false,complete:[],midweek:[],dates:{}};rerender();renderStructure()});
 </script>
 </body>
 </html>

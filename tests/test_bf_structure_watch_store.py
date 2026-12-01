@@ -1,0 +1,220 @@
+"""Latest-only Structure Watch storage and real managed-publication regressions."""
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+import bf_structure_watch_store as structure
+import pool_exit_watch_store as watch
+
+
+def row(code="NA", **changes):
+    value = 12.670000076293945
+    result = dict.fromkeys(structure.STRUCTURE_COLUMNS)
+    result.update(code=code, ceiling=value, ceiling_date="2026-11-02",
+                  latest_close=value, vs_ceiling_pct=0., state="AWAITING_BREAKOUT",
+                  gap_weeks=0)
+    result.update(changes)
+    return result
+
+
+def payload(rows=None, *, failures=None, excluded=0):
+    rows = [] if rows is None else rows
+    return dict(rows=rows, rejected_count=len(rows) + excluded,
+                excluded_count=excluded, failures=failures or {},
+                pre_breakout_alert_min_pct=-5.)
+
+
+def write_pool(root, kind="complete", when="2026-11-27", **extra):
+    frame = pd.DataFrame([dict(code="POOL", snapshot_date=when, **extra)])
+    path = root / structure.POOL_PATHS[kind]
+    frame.to_csv(path, index=False, encoding="utf-8-sig")
+    return path
+
+
+def publish(root, data, *, kind="complete", when="2026-11-27"):
+    path = write_pool(root, kind, when)
+    raw, meta = structure.build_artifacts(data, path.read_bytes(),
+                                          kind=kind, bf_version="0.0.2")
+    structure.replace_artifacts(root, raw, meta)
+    return raw, meta
+
+
+def test_empty_failure_missing_invalid_and_exact_price(tmp_path):
+    (tmp_path / "us").mkdir()
+    assert structure.load_structure_watch(tmp_path)["status"] == "MISSING"
+    first = publish(tmp_path, payload([row()]))
+    assert first == publish(tmp_path, payload([row()]))
+    result = structure.load_structure_watch(tmp_path)
+    assert result["status"] == "AVAILABLE"
+    observed, = result["rows"]
+    assert observed["code"] == "NA"
+    assert observed["ceiling"].hex() == (12.670000076293945).hex()
+    assert observed["default_visible"] is True  # exact 0% inclusive
+    publish(tmp_path, payload([]))
+    assert structure.load_structure_watch(tmp_path)["status"] == "EMPTY"
+    publish(tmp_path, payload([], failures={"NA": "ValueError"}))
+    assert structure.load_structure_watch(tmp_path)["status"] == "UNAVAILABLE"
+    (tmp_path / structure.STRUCTURE_PATH).write_text("broken")
+    assert structure.load_structure_watch(tmp_path)["status"] == "INVALID"
+
+
+def test_latest_mode_digest_and_same_week_event_projection(tmp_path):
+    (tmp_path / "us").mkdir()
+    old = publish(tmp_path, payload([row()]))
+    latest = write_pool(tmp_path, "midweek", "2026-11-30")
+    assert structure.load_structure_watch(tmp_path)["status"] == "STALE"
+    r = row("C", latest_close=13., vs_ceiling_pct=(13./row()["ceiling"]-1)*100,
+            state="AWAITING_POOL_ENTRY", breakout_date="2026-11-09",
+            last_loss_date="2026-11-23", last_reclaim_date="2026-11-30", gap_weeks=1)
+    raw, meta = structure.build_artifacts(payload([r]), latest.read_bytes(),
+                                          kind="midweek", bf_version="0.0.2")
+    structure.replace_artifacts(tmp_path, raw, meta)
+    exit_projection = {"available": True, "dates": {"complete": "2026-11-27", "midweek": "2026-11-30"},
+                       "complete": [], "midweek": [{"code": "C", "phase": "PROVISIONAL_OUT",
+                                                    "original_ceiling": 9.}]}
+    got, = structure.load_structure_watch(tmp_path, exit_projection)["rows"]
+    assert got["current_events"] == ["Reclaim"]
+    assert got["gap_weeks"] == 1
+    assert got["exit_phase"] == "PROVISIONAL_OUT" and got["exit_original_ceiling"] == 9.
+    exit_projection["dates"]["midweek"] = "2026-11-25"
+    assert structure.load_structure_watch(tmp_path, exit_projection)["rows"][0]["exit_link_available"] is False
+    write_pool(tmp_path, "midweek", "2026-11-30", eps_yoy_growth=42)
+    assert structure.load_structure_watch(tmp_path)["status"] == "STALE"
+    assert old != (raw, meta)
+
+
+def test_literal_ticker_nan_is_not_missing_code(tmp_path):
+    (tmp_path / "us").mkdir()
+    publish(tmp_path, payload([row("NAN")]))
+    result = structure.load_structure_watch(tmp_path)
+    assert result["status"] == "AVAILABLE"
+    assert [r["code"] for r in result["rows"]] == ["NAN"]
+
+
+@pytest.mark.parametrize("rows", [
+    [row("POOL")], [row(), row()], [row(gap_weeks=-1)],
+    [row(ceiling=float("nan"))], [row(ceiling_date="2026-12-07")],
+    [row(float("nan"))], [row(None)], [row("nan")],
+])
+def test_invalid_observation_fails_closed_without_pool_changes(tmp_path, rows):
+    (tmp_path / "us").mkdir()
+    publish(tmp_path, payload(rows))
+    assert structure.load_structure_watch(tmp_path)["status"] == "UNAVAILABLE"
+
+
+def git(root, *args):
+    return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
+
+
+@pytest.fixture
+def official(tmp_path, monkeypatch):
+    import yfinance_data as authority
+
+    root = tmp_path / "data"
+    (root / "us").mkdir(parents=True)
+    git(root, "init", "-b", "main")
+    git(root, "config", "user.email", "structure@example.invalid")
+    git(root, "config", "user.name", "Structure test")
+    path = write_pool(root, when="2026-11-20")
+    source, digest = watch.pool_identity(pd.read_csv(path))
+    watch.watch_frame([], snapshot_date=source, pool_codes_hash=digest).to_csv(
+        root / watch.WATCH_COMPLETE, index=False, encoding="utf-8-sig")
+    git(root, "add", "us")
+    git(root, "commit", "-m", f"paired\n\nWatch-Source-Date: {source}\nWatch-Codes-SHA256: {digest}\nWatch-BF-Version: 0.0.2")
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "--bare", "-q", str(remote)], check=True)
+    git(root, "remote", "add", "origin", str(remote))
+    git(root, "push", "-u", "origin", "main")
+    monkeypatch.setattr(authority, "DATA_ROOT", str(root))
+    monkeypatch.setattr(authority, "BREAKOUT_FOLLOW_POOL_PATH", str(path))
+    monkeypatch.setattr(authority, "BREAKOUT_FOLLOW_POOL_MIDWEEK_PATH",
+                        str(root / structure.POOL_PATHS["midweek"]))
+    monkeypatch.setattr(authority.SignalEPSLookup, "DEFAULT_CSV_PATH", str(root / "us/signal_eps_pit.csv"))
+    monkeypatch.setattr(authority, "_enrich_signal_eps", lambda df: df)
+    monkeypatch.setattr(authority, "enrich_pool_with_industry", lambda df: df)
+    return root, remote, authority
+
+
+def prepare(official, when, data, *, midweek=False):
+    root, _, authority = official
+    run = (authority.BreakoutFollowPoolRun.midweek() if midweek else
+           authority.BreakoutFollowPoolRun.weekend())
+    frame = pd.DataFrame([dict(code="POOL", snapshot_date=when)])
+    run.save_snapshot(frame, bf_version="0.0.2")
+    source, digest = watch.pool_identity(run.ensure_current_snapshot())
+    target = root / (watch.WATCH_MIDWEEK if midweek else watch.WATCH_COMPLETE)
+    staged = root / "us/.test-watch.pending"
+    watch.watch_frame([], snapshot_date=source, pool_codes_hash=digest).to_csv(
+        staged, index=False, encoding="utf-8-sig")
+    run.register_companion(target_path=str(target), staged_path=str(staged),
+                           source_pool_date=source, source_pool_codes_hash=digest,
+                           bf_version="0.0.2")
+    run.register_structure_companion(data)
+    return run
+
+
+def test_real_paired_commit_idempotence_and_failure_marker(official):
+    root, _, _ = official
+    data = payload([row()])
+    prepare(official, "2026-11-27", data).commit()
+    head = git(root, "rev-parse", "HEAD")
+    assert head == git(root, "rev-parse", "origin/main")
+    assert structure.load_structure_watch(root)["status"] == "AVAILABLE"
+    assert watch.published_watch_record(root)["bf_version"] == "0.0.2"
+    frozen = (root / watch.WATCH_COMPLETE).read_bytes()
+    prepare(official, "2026-11-27", data).commit()
+    assert git(root, "rev-parse", "HEAD") == head
+    prepare(official, "2026-11-27", payload([], failures={"NA": "ValueError"})).commit()
+    assert structure.load_structure_watch(root)["status"] == "UNAVAILABLE"
+    assert (root / watch.WATCH_COMPLETE).read_bytes() == frozen
+    assert set(git(root, "show", "--format=", "--name-only", "HEAD").splitlines()) == {
+        structure.STRUCTURE_PATH, structure.STRUCTURE_META_PATH}
+    assert watch.published_watch_record(root)["bf_version"] == "0.0.2"
+
+
+def test_real_complete_midweek_latest_no_rollback(official):
+    root, _, _ = official
+    data = payload([row()])
+    prepare(official, "2026-11-27", data).commit()
+    prepare(official, "2026-11-30", data, midweek=True).commit()
+    latest = [(root / p).read_bytes() for p in (structure.STRUCTURE_PATH, structure.STRUCTURE_META_PATH)]
+    assert structure.load_structure_watch(root)["meta"]["snapshot_kind"] == "midweek"
+    prepare(official, "2026-11-27", payload([])).commit()
+    assert [(root / p).read_bytes() for p in (structure.STRUCTURE_PATH, structure.STRUCTURE_META_PATH)] == latest
+    assert structure.load_structure_watch(root)["status"] == "AVAILABLE"
+
+
+def test_dirty_structure_blocks_before_watch_replacement(official):
+    root, _, _ = official
+    data = payload([row()])
+    prepare(official, "2026-11-27", data).commit()
+    head = git(root, "rev-parse", "HEAD")
+    frozen = (root / watch.WATCH_COMPLETE).read_bytes()
+    (root / structure.STRUCTURE_PATH).write_text("unrelated dirty file")
+    run = prepare(official, "2026-12-04", data)
+    with pytest.raises(RuntimeError, match="dirty Structure Watch"):
+        run.commit()
+    assert git(root, "rev-parse", "HEAD") == head
+    assert (root / watch.WATCH_COMPLETE).read_bytes() == frozen
+    assert (root / structure.STRUCTURE_PATH).read_text() == "unrelated dirty file"
+
+
+def test_same_mode_retry_owns_prior_structure_commit(official):
+    root, remote, _ = official
+    prepare(official, "2026-11-27", payload([row()])).commit()
+    hook = remote / "hooks/pre-receive"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    try:
+        with pytest.raises(subprocess.CalledProcessError):
+            prepare(official, "2026-11-27", payload([row("B")])).commit()
+        assert git(root, "rev-parse", "HEAD") != git(root, "rev-parse", "origin/main")
+    finally:
+        hook.unlink()
+    prepare(official, "2026-11-27", payload([], failures={"B": "ValueError"})).commit()
+    assert git(root, "rev-parse", "HEAD") == git(root, "rev-parse", "origin/main")
+    assert structure.load_structure_watch(root)["status"] == "UNAVAILABLE"

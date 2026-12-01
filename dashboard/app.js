@@ -11,6 +11,7 @@
     All: "All",
     ceiling: "Ceiling",
     ceiling_pullback: "Ceiling Pullback",
+    ceiling_reclaim: "Ceiling Reclaim",
     ma10_pullback: "MA10 Pullback",
     ma10_touch_confirm: "MA10 Touch",
     pivot: "Pivot",

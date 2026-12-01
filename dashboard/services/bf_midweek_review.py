@@ -36,6 +36,7 @@ SETUP_FILTER_OPTIONS = (
     "All",
     "ceiling",
     "ceiling_pullback",
+    "ceiling_reclaim",
     "ma10_touch_confirm",
     "pivot",
     "three_weeks_tight",

@@ -107,12 +107,18 @@ def parse_watch_frame(frame: pd.DataFrame) -> list[dict]:
     return rows
 
 
+def read_watch_frame(source) -> pd.DataFrame:
+    """Preserve frozen price values across local/Git reads and CSV rewrites."""
+    return pd.read_csv(source, dtype={"code": str, "download_hold_reason": str},
+                       encoding="utf-8-sig", keep_default_na=False,
+                       float_precision="round_trip")
+
+
 def parse_watch_csv(path: str | Path) -> list[dict]:
     source = Path(path)
     if not source.exists():
         return []
-    frame = pd.read_csv(source, dtype={"code": str, "download_hold_reason": str}, encoding="utf-8-sig", keep_default_na=False)
-    return parse_watch_frame(frame)
+    return parse_watch_frame(read_watch_frame(source))
 
 
 def _validated_watch_rows(data_root: str | Path = ".", *, required: bool = False) -> list[dict]:
@@ -222,7 +228,8 @@ def _pool_record(root, ref):
     import io
     from bf_snapshot import complete_snapshot_week, monday_of_week
     frame = pd.read_csv(io.BytesIO(_git(root, "show", f"{ref}:us/breakout_follow_pool.csv")),
-                        dtype={"code": str}, keep_default_na=False)
+                        dtype={"code": str}, keep_default_na=False,
+                        float_precision="round_trip")
     source, digest = pool_identity(frame)
     complete_snapshot_week(date.fromisoformat(source))
     return dict(ref=ref, week=monday_of_week(date.fromisoformat(source)).isoformat(),
@@ -248,8 +255,7 @@ def _paired_record(root, pool):
         pool_version = commit_bf_version(_git(root, "show", "-s", "--format=%B", pool_ref).decode())
         if version != pool_version:
             raise ValueError("Watch-only version differs from its Pool")
-    frame = pd.read_csv(io.BytesIO(_git(root, "show", f"{ref}:{WATCH_COMPLETE}")),
-                        dtype={"code": str, "download_hold_reason": str}, keep_default_na=False)
+    frame = read_watch_frame(io.BytesIO(_git(root, "show", f"{ref}:{WATCH_COMPLETE}")))
     rows = parse_watch_frame(frame)
     if any(row["phase"] == "PROVISIONAL_OUT" or row["snapshot_date"] != source for row in rows):
         raise ValueError("invalid Complete Watch rows")
@@ -391,7 +397,8 @@ def published_complete_pools(data_root: str | Path = ".", *, limit: int = 3) -> 
         try:
             data = subprocess.check_output(["git", "-C", str(root), "show",
                                             f"{ref}:us/breakout_follow_pool.csv"])
-            frame = pd.read_csv(io.BytesIO(data), dtype={"code": str}, keep_default_na=False)
+            frame = pd.read_csv(io.BytesIO(data), dtype={"code": str}, keep_default_na=False,
+                                float_precision="round_trip")
             snapshot, _ = pool_identity(frame)
             complete_snapshot_week(date.fromisoformat(snapshot))
             week = monday_of_week(date.fromisoformat(snapshot)).isoformat()

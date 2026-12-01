@@ -107,9 +107,16 @@ def test_weekend_pool_run_returns_reverse_csv_order_actionable_list(tmp_path, mo
             {"code": "POOL", "snapshot_date": "2026-08-21", "signal": False, "ibd_entry_valid": None, "ibd_entry_status": None},
         ]
     )
+    snapshot["ceiling"] = 12.670000076293945
+    snapshot["latest_close"] = 15.020000457763672
     pool_run = yfinance_data.BreakoutFollowPoolRun.weekend()
     pool_run.save_snapshot(snapshot)
 
+    published = pool_run.ensure_current_snapshot()
+    for column in ("ceiling", "latest_close"):
+        assert [float(value).hex() for value in published[column]] == [
+            float(value).hex() for value in snapshot[column]
+        ]
     assert pool_run.load_actionable_codes() == ["SECOND", "FIRST"]
 
 
@@ -359,8 +366,11 @@ def test_supplement_latest_pool_eps_updates_only_latest_snapshot_pool(tmp_path, 
             {"code": "MIDWEEK", "snapshot_date": "2026-08-19", "signal": True, "eps_yoy_growth": pd.NA},
         ]
     )
+    complete["ceiling"] = 12.670000076293945
+    complete["latest_close"] = 15.020000457763672
     complete.to_csv(complete_path, index=False)
     midweek.to_csv(midweek_path, index=False)
+    old_midweek_bytes = midweek_path.read_bytes()
 
     monkeypatch.setattr(yfinance_data, "BREAKOUT_FOLLOW_POOL_PATH", str(complete_path))
     monkeypatch.setattr(yfinance_data, "BREAKOUT_FOLLOW_POOL_MIDWEEK_PATH", str(midweek_path))
@@ -386,8 +396,11 @@ def test_supplement_latest_pool_eps_updates_only_latest_snapshot_pool(tmp_path, 
 
     result = yfinance_data.supplement_latest_pool_signal_eps()
 
-    saved_complete = pd.read_csv(complete_path)
+    saved_complete = pd.read_csv(complete_path, float_precision="round_trip")
     saved_midweek = pd.read_csv(midweek_path)
+    assert midweek_path.read_bytes() == old_midweek_bytes
+    for column in ("ceiling", "latest_close"):
+        assert float(saved_complete.loc[0, column]).hex() == float(complete.loc[0, column]).hex()
     assert result["path"] == str(complete_path)
     assert result["snapshot_date"] == "2026-08-21"
     assert result["repaired"] == 1
@@ -401,9 +414,13 @@ def test_supplement_latest_pool_eps_uses_midweek_when_it_has_newer_snapshot(tmp_
     pd.DataFrame(
         [{"code": "COMPLETE", "snapshot_date": "2026-08-21", "signal": True, "eps_yoy_growth": pd.NA}]
     ).to_csv(complete_path, index=False)
-    pd.DataFrame(
-        [{"code": "MIDWEEK", "snapshot_date": "2026-08-24", "signal": True, "eps_yoy_growth": pd.NA}]
-    ).to_csv(midweek_path, index=False)
+    midweek = pd.DataFrame(
+        [{"code": "MIDWEEK", "snapshot_date": "2026-08-24", "signal": True,
+          "eps_yoy_growth": pd.NA, "ceiling": 12.600000381469727,
+          "latest_close": 18.100000381469727}]
+    )
+    midweek.to_csv(midweek_path, index=False)
+    old_complete_bytes = complete_path.read_bytes()
 
     monkeypatch.setattr(yfinance_data, "BREAKOUT_FOLLOW_POOL_PATH", str(complete_path))
     monkeypatch.setattr(yfinance_data, "BREAKOUT_FOLLOW_POOL_MIDWEEK_PATH", str(midweek_path))
@@ -430,7 +447,10 @@ def test_supplement_latest_pool_eps_uses_midweek_when_it_has_newer_snapshot(tmp_
     result = yfinance_data.supplement_latest_pool_signal_eps()
 
     saved_complete = pd.read_csv(complete_path)
-    saved_midweek = pd.read_csv(midweek_path)
+    saved_midweek = pd.read_csv(midweek_path, float_precision="round_trip")
+    assert complete_path.read_bytes() == old_complete_bytes
+    for column in ("ceiling", "latest_close"):
+        assert float(saved_midweek.loc[0, column]).hex() == float(midweek.loc[0, column]).hex()
     assert result["path"] == str(midweek_path)
     assert result["snapshot_date"] == "2026-08-24"
     assert result["repaired"] == 1

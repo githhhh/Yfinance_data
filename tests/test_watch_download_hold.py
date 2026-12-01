@@ -12,7 +12,7 @@ def git(root: Path, *args: str) -> str:
     return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
 
 
-def official_repo(tmp_path: Path) -> Path:
+def official_repo(tmp_path: Path, *, ceiling=100.0, close=110.0) -> Path:
     root = tmp_path / "data"
     root.mkdir()
     subprocess.run(["git", "init", "-q", str(root)], check=True)
@@ -20,11 +20,13 @@ def official_repo(tmp_path: Path) -> Path:
     git(root, "config", "user.name", "Watch test")
     git(root, "branch", "-M", "main")
     (root / "us").mkdir()
-    frame = pd.DataFrame([{"code": "A", "snapshot_date": "2026-10-30"}])
+    frame = pd.DataFrame([{"code": "A", "snapshot_date": "2026-10-30",
+                           "ceiling": ceiling, "latest_close": close}])
     frame.to_csv(root / "us" / "breakout_follow_pool.csv", index=False)
     source, digest = store.pool_identity(frame)
     store.watch_frame([{"code": "A", "watch_cycle_id": "A:2026-10-26",
-                        "phase": "OBSERVING", "events": []}],
+                        "phase": "OBSERVING", "events": [],
+                        "original_ceiling": ceiling, "anchor_close": close}],
                       snapshot_date=source, pool_codes_hash=digest).to_csv(
                           root / store.WATCH_COMPLETE, index=False, encoding="utf-8-sig")
     git(root, "add", "us")
@@ -274,3 +276,52 @@ def test_manual_hold_inherits_a5_version(tmp_path, monkeypatch):
     before = git(root, "rev-parse", "HEAD")
     authority.set_download_hold("A", "A:2026-10-26", "REQUEST_ERROR")
     assert git(root, "rev-parse", "HEAD") == before
+
+@pytest.mark.parametrize("ceiling,close", [
+    (12.670000076293945, 15.020000457763672),
+    (12.600000381469727, 18.100000381469727),
+])
+def test_frozen_prices_roundtrip_through_pair_companion_and_hold(
+        tmp_path, monkeypatch, ceiling, close):
+    import yfinance_data as authority
+
+    root = official_repo(tmp_path, ceiling=ceiling, close=close)
+    monkeypatch.setattr(authority, "DATA_ROOT", str(root))
+
+    def assert_prices(row):
+        assert float(row["original_ceiling"]).hex() == ceiling.hex()
+        assert float(row["anchor_close"]).hex() == close.hex()
+
+    target = root / store.WATCH_COMPLETE
+    assert_prices(store.parse_watch_csv(target)[0])
+    assert_prices(store.published_watch_record(root)["rows"][0])
+    ctx = store.resolve_exit_watch_context(root, snapshot_date="2026-11-06",
+                                           midweek=False, bf_version="0.0.1")
+    assert ctx["mode"] == "normal"
+    assert_prices(ctx["previous_watch"][0])
+    for pool_row in (ctx["previous_pool"][0],
+                     store.published_complete_pools(root, limit=1)[0]["rows"][0]):
+        assert float(pool_row["ceiling"]).hex() == ceiling.hex()
+        assert float(pool_row["latest_close"]).hex() == close.hex()
+
+    # A subsequent Complete run rewrites the staged Watch to inherit holds.
+    new_pool = pd.DataFrame([{"code": "A", "snapshot_date": "2026-11-06"}])
+    source, digest = store.pool_identity(new_pool)
+    run = authority.BreakoutFollowPoolRun.weekend()
+    monkeypatch.setattr(run, "ensure_current_snapshot", lambda: new_pool)
+    staged = root / "us/.precision.pending"
+    store.watch_frame(ctx["previous_watch"], snapshot_date=source,
+                      pool_codes_hash=digest).to_csv(staged, index=False, encoding="utf-8-sig")
+    run.register_companion(target_path=str(target), staged_path=str(staged),
+                           source_pool_date=source, source_pool_codes_hash=digest)
+    assert_prices(store.parse_watch_csv(staged)[0])
+
+    # Manual hold/resume are separate real writes of the existing official CSV.
+    pool_bytes = (root / "us/breakout_follow_pool.csv").read_bytes()
+    for reason in ("REQUEST_ERROR", ""):
+        authority.set_download_hold("A", "A:2026-10-26", reason)
+        row = store.published_watch_record(root)["rows"][0]
+        assert row["download_hold_reason"] == reason
+        assert_prices(row)
+        assert_prices(store.parse_watch_csv(target)[0])
+        assert (root / "us/breakout_follow_pool.csv").read_bytes() == pool_bytes

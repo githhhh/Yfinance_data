@@ -266,7 +266,7 @@ def _buy_point_anchor(row: pd.Series | None) -> dict[str, Any] | None:
         return None
     trigger = float(candidate)
     extra = _candidate_extra(row.get("ibd_candidate_extra"))
-    if rule in {"ceiling", "ceiling_breakout"}:
+    if rule in {"ceiling", "ceiling_breakout", "ceiling_reclaim"}:
         if not _same_price(trigger, row.get("ceiling")):
             return None
         return _anchor(rule="ceiling", trigger_price=trigger, anchor_date=_iso_date(row.get("ceiling_date")), anchor_type="CEILING")
