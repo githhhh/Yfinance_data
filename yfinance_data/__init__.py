@@ -30,6 +30,10 @@ from bf_snapshot import (
     monday_of_week,
 )
 from dashboard.services.bf_midweek_review import build_midweek_review_for_snapshots
+from bf_structure_watch_store import (
+    STRUCTURE_PATH, STRUCTURE_META_PATH, build_artifacts, latest_pool_identity,
+    replace_artifacts,
+)
 from eps_pit import EPSResolveMode, EPSStatus, SignalEPSLookup, enrich_pool_with_signal_eps, get_signal_eps
 from .pool_industry import enrich_pool_with_industry, load_industry_lookup
 
@@ -544,6 +548,7 @@ class BreakoutFollowPoolRun:
         self._midweek = _midweek
         self._published_digest: str | None = None
         self._watch_companion: dict | None = None
+        self._structure_companion: dict | None = None
         self._published_bf_version = "0.0.1"
 
     @classmethod
@@ -662,6 +667,50 @@ class BreakoutFollowPoolRun:
                                       bf_version=bf_version, rebaseline=rebaseline,
                                       sha=sha256(source.read_bytes()).hexdigest())
 
+    def register_structure_companion(self, payload: dict) -> None:
+        """Bind optional observation facts; no physical writes before commit."""
+        if self._published_digest is None or self._structure_companion is not None:
+            raise RuntimeError("Structure Watch requires a published run and one companion")
+        self._structure_companion = payload
+
+    def _prepare_locked_structure(self) -> None:
+        root = Path(DATA_ROOT)
+        paths = (STRUCTURE_PATH, STRUCTURE_META_PATH)
+        # Path ownership alone is not permission to commit an old dirty file.
+        for path in paths:
+            tracked = subprocess.check_output(
+                ["git", "-C", DATA_ROOT, "ls-files", "--", path], text=True).strip()
+            if (subprocess.run(["git", "-C", DATA_ROOT, "diff", "--quiet", "HEAD", "--", path],
+                               check=False).returncode != 0 or
+                    (not tracked and (root / path).exists())):
+                raise RuntimeError("dirty Structure Watch file; recovery required")
+        pool_raw = Path(self.path).read_bytes()
+        if sha256(pool_raw).hexdigest() != self._published_digest:
+            raise RuntimeError("BF Pool changed before locked Structure Watch publication")
+        source, _ = pool_identity(self.ensure_current_snapshot())
+        kind = "midweek" if self._midweek else "complete"
+        # A maintenance rerun of an older Pool must not replace the latest view.
+        if latest_pool_identity(root) != (source, kind):
+            return
+        meta_path = root / STRUCTURE_META_PATH
+        if meta_path.exists():
+            import csv
+            with meta_path.open(encoding="utf-8-sig", newline="") as handle:
+                old = next(csv.DictReader(handle), {})
+            if old.get("snapshot_date", "") > source:
+                raise RuntimeError("Structure Watch date rollback refused")
+        if self._structure_companion is None:
+            # Compatible old callers must not leave a matching successful view
+            # masquerading as a newly computed one.
+            payload = {"rejected_count": 0, "excluded_count": 0, "rows": [],
+                       "pre_breakout_alert_min_pct": None,
+                       "failures": {"RUN": "OBSERVATION_NOT_PROVIDED"}}
+        else:
+            payload = self._structure_companion
+        raw, meta = build_artifacts(payload, pool_raw, kind=kind,
+                                    bf_version=self._published_bf_version)
+        replace_artifacts(root, raw, meta)
+
     def commit(self) -> None:
         pool = self.ensure_current_snapshot()
         target = WATCH_MIDWEEK if self._midweek else WATCH_COMPLETE
@@ -723,14 +772,33 @@ class BreakoutFollowPoolRun:
         extra_paths = [str(published)]
         if art["rebaseline"]:
             extra_paths.append(str(Path(DATA_ROOT) / WATCH_MIDWEEK))
+        structure_paths = [str(Path(DATA_ROOT) / path)
+                           for path in (STRUCTURE_PATH, STRUCTURE_META_PATH)]
+        # Both modes own the same latest-only paths. Keep ownership even if
+        # observation failed or was skipped to allow a valid pending ancestor.
+        with_structure = self._structure_companion is not None or any(
+            Path(path).exists() for path in structure_paths)
+        if with_structure:
+            extra_paths.extend(structure_paths)
+
+        def prepare_locked_companions():
+            if with_structure:
+                # Validate Watch first via its unchanged guard, then publish
+                # Structure under the same lock, before Git staging.
+                prepare_locked_watch()
+                self._prepare_locked_structure()
+            else:
+                prepare_locked_watch()
+
         _commit_pool(self.path, extra_paths=extra_paths,
-                     before_stage=prepare_locked_watch, bf_version=art["bf_version"])
+                     before_stage=prepare_locked_companions, bf_version=art["bf_version"])
         if art["rebaseline"] and (Path(DATA_ROOT) / ".git").exists():
             pair = published_watch_record(DATA_ROOT)
             if pair["bf_version"] != art["bf_version"] or pair["rows"] or (
                 pair["source"], pair["digest"]) != (art["date"], art["digest"]):
                 raise RuntimeError("published BF rebaseline pair verification failed")
         self._watch_companion = None
+        self._structure_companion = None
 
 
 def _assert_bf_version(bf_version: str) -> None:

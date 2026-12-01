@@ -648,6 +648,8 @@ def build_site(
     )
     # Independent Watch payload; never disturb the original dashboard.json.
     watch_payload = build_watch_payload(PROJECT_ROOT)
+    from bf_structure_watch_store import load_structure_watch
+    watch_payload["structure"] = load_structure_watch(PROJECT_ROOT, watch_payload)
     (data_dir / "pool_exit_watch.json").write_text(
         json.dumps(watch_payload, ensure_ascii=False, default=str, separators=(",", ":")),
         encoding="utf-8")
