@@ -100,7 +100,7 @@ def _parse_rows(raw, snapshot_date):
     rows = _read_csv(raw, STRUCTURE_COLUMNS)
     for row in rows:
         code = row["code"]
-        if not code or code != code.strip() or code.lower() == "nan" or code in seen:
+        if not code or code != code.strip() or code == "nan" or code in seen:
             raise ValueError("Invalid/duplicate Structure Watch code")
         seen.add(code)
         if row["state"] not in STATES:
@@ -228,7 +228,9 @@ def build_artifacts(payload, pool_bytes, *, kind, bf_version):
         threshold = payload["pre_breakout_alert_min_pct"]
         threshold = None if threshold is None else _threshold(threshold)
         rows = payload["rows"]
-        if not isinstance(rows, list) or any(set(row) != set(STRUCTURE_COLUMNS) for row in rows):
+        if not isinstance(rows, list) or any(
+                not isinstance(row, dict) or set(row) != set(STRUCTURE_COLUMNS)
+                or not isinstance(row["code"], str) for row in rows):
             raise ValueError("Invalid Structure Watch facts")
         if failures:
             if excluded > rejected:

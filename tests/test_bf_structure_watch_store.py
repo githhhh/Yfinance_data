@@ -87,9 +87,18 @@ def test_latest_mode_digest_and_same_week_event_projection(tmp_path):
     assert old != (raw, meta)
 
 
+def test_literal_ticker_nan_is_not_missing_code(tmp_path):
+    (tmp_path / "us").mkdir()
+    publish(tmp_path, payload([row("NAN")]))
+    result = structure.load_structure_watch(tmp_path)
+    assert result["status"] == "AVAILABLE"
+    assert [r["code"] for r in result["rows"]] == ["NAN"]
+
+
 @pytest.mark.parametrize("rows", [
     [row("POOL")], [row(), row()], [row(gap_weeks=-1)],
     [row(ceiling=float("nan"))], [row(ceiling_date="2026-12-07")],
+    [row(float("nan"))], [row(None)], [row("nan")],
 ])
 def test_invalid_observation_fails_closed_without_pool_changes(tmp_path, rows):
     (tmp_path / "us").mkdir()

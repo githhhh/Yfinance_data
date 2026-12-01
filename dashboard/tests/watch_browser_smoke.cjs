@@ -145,7 +145,7 @@ const waitForServer = async () => {
             rows:[
               {code:"NEAR",state:"AWAITING_BREAKOUT",ceiling:100,latest_close:100,vs_ceiling_pct:0,default_visible:true,current_events:[],ceiling_date:"2026-10-26",gap_weeks:0,exit_link_available:true},
               {code:"FAR",state:"AWAITING_BREAKOUT",ceiling:100,latest_close:80,vs_ceiling_pct:-20,default_visible:false,current_events:[]},
-              {code:"WAIT",state:"AWAITING_POOL_ENTRY",ceiling:100,latest_close:105,vs_ceiling_pct:5,default_visible:true,current_events:["Reclaim"],exit_link_available:true,exit_phase:"PROVISIONAL_OUT",exit_original_ceiling:90},
+              {code:"WAIT",state:"AWAITING_POOL_ENTRY",ceiling:100,latest_close:105,vs_ceiling_pct:5,default_visible:true,current_events:[],gap_weeks:1,exit_link_available:true,exit_phase:"PROVISIONAL_OUT",exit_original_ceiling:90},
               {code:"END",state:"TREND_ENDED",default_visible:false,current_events:[]}
             ]}})
       }));
@@ -262,8 +262,12 @@ const waitForServer = async () => {
       await page.locator("#view-structure").click();
       assert.equal(await page.locator("#structure-rows tr[data-structure-code]").count(),2);
       assert((await page.locator("#structure-asof").innerText()).includes("2026-11-09 · MIDWEEK · Provisional"));
-      await page.locator('#structure-rows tr[data-structure-code="WAIT"]').click();
+      const limitedRow=page.locator('#structure-rows tr[data-structure-code="WAIT"]');
+      assert((await limitedRow.innerText()).includes("Awaiting Pool Entry *"),
+        "Evidence-limited structure must be marked even without a current event");
+      await limitedRow.click();
       assert((await page.locator("#structure-detail").innerText()).includes("frozen Ceiling $90.00"));
+      assert((await page.locator("#structure-detail").innerText()).includes("Evidence limited"));
       await page.locator("#structure-state").selectOption("ALL");
       assert.equal(await page.locator("#structure-rows tr[data-structure-code]").count(),4);
       await page.locator('[data-structure-filter="NEAR_BREAKOUT"]').click();

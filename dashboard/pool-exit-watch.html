@@ -294,7 +294,8 @@ function renderStructure(){
  $("structure-summary").textContent=available?counts.join(" · ")+" · Focus ≥ "+m.pre_breakout_alert_min_pct+"% · Scanned "+m.scanned_count+" · Excluded "+m.excluded_count:(m.failure_details||"Current observation unavailable");
  $("structure-rows").innerHTML=visible.length?visible.map(function(r){
   var ev=(r.current_events||[]).join(" · ");
-  return '<tr data-structure-code="'+esc(r.code)+'" tabindex="0" aria-selected="'+(structureSelected===r.code?"true":"false")+'"><td class="watch-code">'+esc(r.code)+'</td><td>'+esc(structureLabels[r.state])+(ev?'<small class="watch-row-sub">'+esc(ev)+(r.gap_weeks?" *":"")+'</small>':"")+'</td><td>'+esc(money(r.ceiling))+'</td><td>'+esc(pct(r.vs_ceiling_pct))+'</td></tr>';
+  var limited=r.gap_weeks?'<span title="Missing market weeks: evidence limited" aria-label="Evidence limited"> *</span>':"";
+  return '<tr data-structure-code="'+esc(r.code)+'" tabindex="0" aria-selected="'+(structureSelected===r.code?"true":"false")+'"><td class="watch-code">'+esc(r.code)+'</td><td>'+esc(structureLabels[r.state])+limited+(ev?'<small class="watch-row-sub">'+esc(ev)+'</small>':"")+'</td><td>'+esc(money(r.ceiling))+'</td><td>'+esc(pct(r.vs_ceiling_pct))+'</td></tr>';
  }).join(""):'<tr><td colspan="4" class="watch-no-rows">'+esc(s.status==="AVAILABLE"?"No matching observations":s.status==="EMPTY"?"No observations":s.status)+'</td></tr>';
  var r=visible.find(function(row){return row.code===structureSelected});
  if(!r){structureSelected=null;$("structure-detail").textContent="Select a ticker to inspect the current structure.";return;}
