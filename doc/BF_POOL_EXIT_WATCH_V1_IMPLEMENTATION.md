@@ -46,6 +46,10 @@ The revision owns no EPS PIT writes. Before replacing files the publisher
 anchors the revision at the current local HEAD under `refs/bf/complete-revision-pending`.
 The shared publisher rejects other managed writes while this ref exists, and
 rejects an unpushed revision trailer in any ordinary outgoing history.
+Ordinary Complete/Midweek Pool writes and EPS supplementation also check this
+same ref before writing local files; strategy entry points check it before
+scanning or modifying analysis artifacts. Keep production writers paused
+throughout revision and recovery.
 
 - A rejection before publication withdraws the attempt. If push reports failure,
   a fresh fetch determines whether the revision is in remote history.

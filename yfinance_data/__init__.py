@@ -40,6 +40,7 @@ from .pool_industry import enrich_pool_with_industry, load_industry_lookup
 
 
 DATA_ROOT = str(Path(__file__).resolve().parents[1])
+_COMPLETE_REVISION_PENDING_REF = "refs/bf/complete-revision-pending"
 BREAKOUT_FOLLOW_POOL_PATH = os.path.join(DATA_ROOT, "us", "breakout_follow_pool.csv")
 BREAKOUT_FOLLOW_POOL_MIDWEEK_PATH = os.path.join(
     DATA_ROOT, "us", "breakout_follow_pool_midweek.csv"
@@ -422,6 +423,7 @@ def _enrich_complete_revision_eps(pool: pd.DataFrame, official: pd.DataFrame, *,
 
 def supplement_latest_pool_signal_eps() -> dict[str, object]:
     """Refresh missing signal EPS in the latest pool selected by snapshot_date."""
+    assert_no_complete_revision_pending()
     path, snapshot_date = _latest_pool_path_by_snapshot_date()
     # EPS-only maintenance must not change the source prices later frozen by Watch.
     pool = pd.read_csv(path, dtype={"code": str}, keep_default_na=False, na_values=[""],
@@ -616,9 +618,11 @@ class BreakoutFollowPoolRun:
             self._revision_workspace = None
 
     def save_snapshot(self, pool: pd.DataFrame, *, bf_version: str | None = None) -> None:
+        revision = self._complete_revision
+        if revision is None:
+            assert_no_complete_revision_pending()
         version = bf_version or "0.0.1"
         _assert_bf_version(version)
-        revision = self._complete_revision
         if revision is not None:
             if self._published_digest is not None:
                 raise RuntimeError("Complete revision Pool is already staged")
@@ -912,6 +916,22 @@ class BreakoutFollowPoolRun:
         self._structure_companion = None
 
 
+def _complete_revision_pending(root: Path) -> bool:
+    if not (root / ".git").exists():
+        return False
+    result = subprocess.run(["git", "show-ref", "--verify", "--quiet",
+                             _COMPLETE_REVISION_PENDING_REF], cwd=root, check=False)
+    if result.returncode not in (0, 1):
+        result.check_returncode()
+    return result.returncode == 0
+
+
+def assert_no_complete_revision_pending() -> None:
+    """Block ordinary BF writers before local mutation during revision recovery."""
+    if _complete_revision_pending(Path(DATA_ROOT)):
+        raise RuntimeError("Complete revision recovery pending; rerun the explicit revision first")
+
+
 def _assert_bf_version(bf_version: str) -> None:
     target = bf_version_tuple(bf_version)
     if (Path(DATA_ROOT) / ".git").exists() and watch_was_ever_published(DATA_ROOT):
@@ -997,7 +1017,7 @@ def _commit_managed_csv(paths: str | list[str], *, message: str,
                         "managed publication refuses unpaired historical Pool ancestor"
                     )
 
-    revision_ref = "refs/bf/complete-revision-pending"
+    revision_ref = _COMPLETE_REVISION_PENDING_REF
 
     def revision_paths_clean() -> bool:
         return not output("status", "--porcelain", "--untracked-files=all",
@@ -1030,10 +1050,7 @@ def _commit_managed_csv(paths: str | list[str], *, message: str,
         return result.returncode == 0
 
     def publish_under_lock() -> None:
-        pending = git("show-ref", "--verify", "--quiet", revision_ref, check=False)
-        if pending.returncode not in (0, 1):
-            pending.check_returncode()
-        recovering = pending.returncode == 0
+        recovering = _complete_revision_pending(root)
         if recovering and finalize_revision is None:
             raise RuntimeError("Complete revision recovery pending; rerun the explicit revision first")
         git("fetch", "--no-tags", "origin", "main")

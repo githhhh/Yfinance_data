@@ -380,6 +380,27 @@ def test_complete_revision_remote_outcome_and_retry(revision_baseline, monkeypat
     authority.set_download_hold("OUT", "OUT:2026-11-23", "unblocked")
 
 
+@pytest.mark.parametrize("writer", ["complete", "midweek", "eps"])
+def test_pending_complete_revision_blocks_ordinary_pool_writes(revision_baseline, writer):
+    official, pool_path, watch_path = revision_baseline
+    root, _, authority = official
+    head = git(root, "rev-parse", "HEAD")
+    git(root, "update-ref", "refs/bf/complete-revision-pending", head)
+    before = {p: p.read_bytes() for p in (root / "us").iterdir() if p.is_file()}
+    if writer == "eps":
+        update = authority.supplement_latest_pool_signal_eps
+    else:
+        run = (authority.BreakoutFollowPoolRun.weekend() if writer == "complete"
+               else authority.BreakoutFollowPoolRun.midweek())
+        update = lambda: run.save_snapshot(pd.DataFrame([dict(
+            code="POOL", snapshot_date="2026-11-27", latest_close=104.)]), bf_version="0.0.2")
+    with pytest.raises(RuntimeError, match="recovery pending"):
+        update()
+    assert {p: p.read_bytes() for p in (root / "us").iterdir() if p.is_file()} == before
+    assert git(root, "rev-parse", "HEAD") == head
+    assert git(root, "rev-parse", "origin/main") == head
+
+
 def test_complete_revision_leaves_unrelated_pit_out_of_the_commit(revision_baseline):
     official, _, _ = revision_baseline
     root, _, authority = official
