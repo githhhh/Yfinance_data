@@ -42,6 +42,23 @@ invalid publication or dirty local pair refuses the revision. The Pool commit
 retains the pair trailers and includes the applicable Structure Watch and Meta
 generated from the final staged Pool bytes.
 
+The revision owns no EPS PIT writes. Before replacing files the publisher
+anchors the revision at the current local HEAD under `refs/bf/complete-revision-pending`.
+The shared publisher rejects other managed writes while this ref exists, and
+rejects an unpushed revision trailer in any ordinary outgoing history.
+
+- A rejection before publication withdraws the attempt. If push reports failure,
+  a fresh fetch determines whether the revision is in remote history.
+- A confirmed unpublished attempt restores only revision files and HEAD. If the
+  remote cannot be reached, the pending ref blocks other managed publication
+  until an explicit revision retry can check the remote and withdraw the
+  unpublished commit or finish the accepted revision.
+- Once the remote contains the revision, keep its commit. If local finalization
+  fails, rerun the same explicit revision on the clean, synced original
+  checkout with the same inputs. Recovery requires reproducing the published
+  files exactly before clearing the pending ref. Divergent or dirty local state
+  requires inspection before retrying.
+
 Only manual workflow_dispatch downloads may supply a temporary
 \`exclude_tickers\` list to skip an unavailable ticker before its first formal
 Watch Cycle. Use this for LXP only if it is still absent from the official

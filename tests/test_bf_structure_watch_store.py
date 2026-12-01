@@ -261,7 +261,9 @@ def test_complete_revision_reuses_unmodified_watch_and_paired_publisher(revision
     assert pool_path.read_bytes() == old_pool
     assert watch_path.read_bytes() == old_watch
     assert run.ensure_current_snapshot().iloc[0]["latest_close"] == 104.
-    run.commit()
+    with pytest.raises(RuntimeError, match="explicit local finalization"):
+        run.commit()
+    run.commit_complete_revision(lambda: None)
     assert watch_path.read_bytes() == old_watch
     pair = watch.published_watch_record(root)
     assert pair["pair_sha"] != old_pair["pair_sha"]
@@ -272,7 +274,7 @@ def test_complete_revision_reuses_unmodified_watch_and_paired_publisher(revision
     assert set(git(root, "show", "--format=", "--name-only", "HEAD").splitlines()) == {
         structure.POOL_PATHS["complete"], structure.STRUCTURE_PATH, structure.STRUCTURE_META_PATH}
     head = git(root, "rev-parse", "HEAD")
-    prepare_revision(official).commit()
+    prepare_revision(official).commit_complete_revision(lambda: None)
     assert git(root, "rev-parse", "HEAD") == head
     assert watch.resolve_exit_watch_context(root, snapshot_date="2026-12-04",
                                             midweek=False, bf_version="0.0.2")["mode"] == "normal"
@@ -301,7 +303,7 @@ def test_complete_revision_rejects_changed_watch_before_pool_replacement(revisio
     authority.set_download_hold("OUT", "OUT:2026-11-23", "new hold")
     head, official_watch = git(root, "rev-parse", "HEAD"), watch_path.read_bytes()
     with pytest.raises(RuntimeError, match="pair changed"):
-        run.commit()
+        run.commit_complete_revision(lambda: None)
     assert git(root, "rev-parse", "origin/main") == head
     assert pool_path.read_bytes() == old_pool
     assert watch_path.read_bytes() == official_watch
@@ -316,6 +318,78 @@ def test_complete_revision_rejects_corrupt_published_pair(revision_baseline):
     git(root, "push", "origin", "main")
     with pytest.raises(RuntimeError, match="paired official Watch"):
         prepare_revision(official)
+
+
+@pytest.mark.parametrize("failure", ["lost_ack", "unknown", "finalize"])
+def test_complete_revision_remote_outcome_and_retry(revision_baseline, monkeypatch, failure):
+    official, pool_path, watch_path = revision_baseline
+    root, _, authority = official
+    base = git(root, "rev-parse", "HEAD")
+    old_pool, old_watch = pool_path.read_bytes(), watch_path.read_bytes()
+    run = prepare_revision(official)
+    real_run = subprocess.run
+    pushed = False
+
+    def interrupted_git(args, **kwargs):
+        nonlocal pushed
+        if args[:4] == ["git", "push", "origin", "HEAD:main"] and failure != "finalize":
+            if failure == "lost_ack":
+                real_run(args, **kwargs)
+            pushed = True
+            raise subprocess.CalledProcessError(1, args)
+        if pushed and args[:2] == ["git", "fetch"] and failure == "unknown":
+            raise subprocess.CalledProcessError(1, args)
+        return real_run(args, **kwargs)
+
+    finalized = []
+
+    def finalize():
+        if failure == "finalize":
+            raise OSError("local write unavailable")
+        finalized.append(True)
+
+    with monkeypatch.context() as patches:
+        patches.setattr(subprocess, "run", interrupted_git)
+        if failure == "lost_ack":
+            run.commit_complete_revision(finalize)
+        else:
+            match = "outcome unknown" if failure == "unknown" else "local finalization failed"
+            with pytest.raises(RuntimeError, match=match):
+                run.commit_complete_revision(finalize)
+            run.discard_complete_revision()
+    assert (watch_path.read_bytes() == old_watch)
+    assert git(root, "rev-parse", "HEAD") != base
+    if failure == "lost_ack":
+        assert finalized == [True]
+        assert git(root, "rev-parse", "HEAD") == git(root, "rev-parse", "origin/main")
+        return
+
+    with pytest.raises(RuntimeError, match="recovery pending"):
+        authority.set_download_hold("OUT", "OUT:2026-11-23", "blocked")
+    if failure == "unknown":
+        assert git(root, "rev-parse", "origin/main") == base
+        with pytest.raises(RuntimeError, match="Unpublished Complete revision withdrawn"):
+            prepare_revision(official).commit_complete_revision(lambda: None)
+        assert git(root, "rev-parse", "HEAD") == base
+        assert pool_path.read_bytes() == old_pool
+    accepted = git(root, "rev-parse", "origin/main")
+    prepare_revision(official).commit_complete_revision(lambda: finalized.append(True))
+    assert finalized == [True]
+    if failure == "finalize":
+        assert git(root, "rev-parse", "origin/main") == accepted
+    authority.set_download_hold("OUT", "OUT:2026-11-23", "unblocked")
+
+
+def test_complete_revision_leaves_unrelated_pit_out_of_the_commit(revision_baseline):
+    official, _, _ = revision_baseline
+    root, _, authority = official
+    pit = Path(authority._pit_store_path())
+    pit.write_bytes(b"pre-existing staged PIT edit\n")
+    git(root, "add", str(pit))
+    prepare_revision(official).commit_complete_revision(lambda: None)
+    assert pit.read_bytes() == b"pre-existing staged PIT edit\n"
+    assert git(root, "diff", "--cached", "--name-only") == pit.relative_to(root).as_posix()
+    assert pit.relative_to(root).as_posix() not in git(root, "show", "--format=", "--name-only", "HEAD")
 
 
 def test_complete_revision_preserves_published_eps_and_requires_evidence_for_new_signal(official):
