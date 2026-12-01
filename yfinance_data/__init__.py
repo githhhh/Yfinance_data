@@ -18,7 +18,7 @@ import pandas as pd
 
 from pool_exit_watch_store import (COLUMNS, WATCH_COMPLETE, WATCH_MIDWEEK, pool_identity,
     published_complete_pools, official_watch_for_week, watch_was_ever_published,
-    watch_frame, parse_watch_csv, published_watch_state, inherit_download_holds,
+    watch_frame, read_watch_frame, parse_watch_csv, published_watch_state, inherit_download_holds,
     active_watch_codes, published_watch_record, bf_version_tuple, commit_bf_version,
     resolve_exit_watch_context, official_watch_record_for_week)
 from bf_snapshot import (
@@ -640,8 +640,7 @@ class BreakoutFollowPoolRun:
         published, version, _, _ = published_watch_state(DATA_ROOT)
         if baseline_pair_sha is not None and baseline_pair_sha != version:
             raise RuntimeError("published Complete pair changed before registration")
-        draft = pd.read_csv(source, dtype={"code": str, "download_hold_reason": str},
-                            keep_default_na=False, encoding="utf-8-sig")
+        draft = read_watch_frame(source)
         if self._midweek:
             # Provisional projection never publishes a manual control value.
             draft["download_hold_reason"] = ""
@@ -923,8 +922,7 @@ def set_download_hold(code: str, watch_cycle_id: str, reason: str) -> None:
         pair = published_watch_record(root)
         official, source, digest = pair["rows"], pair["source"], pair["digest"]
         bf_version = pair["bf_version"]
-        frame = pd.read_csv(target, dtype={"code": str, "download_hold_reason": str},
-                            keep_default_na=False, encoding="utf-8-sig")
+        frame = read_watch_frame(target)
         parse_watch_csv(target)
         matched = [i for i, row in frame.iterrows() if
                    row["code"] == code and row["watch_cycle_id"] == watch_cycle_id]
