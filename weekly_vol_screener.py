@@ -8,7 +8,6 @@
   - 所有行情数据均为周线级别 (|1W)
 """
 
-from tradingview_screener import Query, col
 from stage2_screener import load_whitelist
 
 def run_screener(min_vol_ratio=1.3, min_price=15, limit=200, output_file="us/weekly_vol_screener_results.csv", verbose=True):
@@ -35,6 +34,8 @@ def screen_weekly_vol_breakout(min_vol_ratio=1.3, min_price=15, limit=200, outpu
         print(f"  - 价格 >= ${min_price}")
         print("  - 仅美股普通股（排除 OTC / 优先股 / 基金）")
         print("=" * 60)
+
+    from tradingview_screener import Query, col
 
     count, df = (
         Query()
@@ -72,13 +73,18 @@ def screen_weekly_vol_breakout(min_vol_ratio=1.3, min_price=15, limit=200, outpu
     if verbose:
         print(f"\n总共找到 {count} 只符合条件的股票，返回 {len(df)} 只\n")
 
+    if count and df.empty:
+        raise RuntimeError("Screener returned a positive count without rows")
+    if 'name' in df.columns:
+        df = df.rename(columns={
+            'name': 'code',
+            'earnings_per_share_diluted_yoy_growth_fq': 'eps_growth',
+            'relative_volume_10d_calc|1W': 'vol_ratio_1w'
+        })
+    if df.empty and not count:
+        # A successful zero-result query still has a stable CSV schema.
+        df = df.reindex(columns=["ticker","code","vol_ratio_1w","eps_growth","close","open|1W","high|1W","low|1W","volume|1W","market_cap_basic","change|1W","sector","industry"])
     if not df.empty:
-        if 'name' in df.columns:
-            df = df.rename(columns={
-                'name': 'code',
-                'earnings_per_share_diluted_yoy_growth_fq': 'eps_growth',
-                'relative_volume_10d_calc|1W': 'vol_ratio_1w'
-            })
             
         df_display = df.rename(columns={
             'code': '代码',

@@ -4,7 +4,8 @@ import time
 
 import pandas as pd
 import requests
-import tradingview_screener
+import sys
+from types import SimpleNamespace
 
 from eps_pit.providers.tradingview_provider import TradingViewEPSProvider
 
@@ -48,8 +49,8 @@ def test_retries_transient_tls_failures_three_times_before_succeeding(monkeypatc
                 ]
             )
 
-    monkeypatch.setattr(tradingview_screener, "Query", FlakyQuery)
-    monkeypatch.setattr(tradingview_screener, "col", lambda name: _FakeColumn())
+    monkeypatch.setitem(sys.modules, "tradingview_screener",
+                        SimpleNamespace(Query=FlakyQuery, col=lambda name: _FakeColumn()))
     monkeypatch.setattr(time, "sleep", delays.append)
 
     result = TradingViewEPSProvider().fetch_eps_yoy(["SUNC"])

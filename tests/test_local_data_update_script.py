@@ -19,7 +19,7 @@ def test_local_data_update_runner_mirrors_existing_update_flow():
     source = RUNNER.read_text(encoding="utf-8")
 
     assert "git pull --ff-only origin main" in source
-    assert 'DataStore.py --screener-only --min-eps-growth=150' in source
+    assert 'scripts/run_local_screener.py' in source
     assert 'DataStore.py --provider="$PROVIDER" --period=2y --interval=1d --skip-screener' in source
     assert 'DataStore.py --provider="$PROVIDER" --period=5y --interval=1wk --skip-screener' in source
     assert 'if [ "$PROVIDER" = "yahoo" ]; then' in source
@@ -34,7 +34,7 @@ def test_local_data_update_syncs_first_and_publishes_only_after_validated_cleanu
     source = RUNNER.read_text(encoding="utf-8")
 
     sync = source.index("git pull --ff-only origin main")
-    screener = source.index("DataStore.py --screener-only --min-eps-growth=150")
+    screener = source.index("scripts/run_local_screener.py")
     daily = source.index('DataStore.py --provider="$PROVIDER" --period=2y --interval=1d --skip-screener')
     weekly = source.index('DataStore.py --provider="$PROVIDER" --period=5y --interval=1wk --skip-screener')
     cleanup = source.index('find results_pkl -name "*.pkl" ! -name "*${TODAY}*" -delete')
