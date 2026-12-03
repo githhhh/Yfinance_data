@@ -7,7 +7,6 @@ from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import argparse
 from pathlib import Path
-from eps_screener import run_screener as run_eps_screener
 from stage2_screener import run_screener as run_stage2_screener, load_whitelist, WHITELIST_PATH
 from data_providers import DataProviderFactory, YahooDataProvider
 from data_providers.ohlcv_validation import (
@@ -235,10 +234,14 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     if not args.skip_screener:
+        from eps_screener import run_screener as run_eps_screener
         # --- Stage2 Screener (必须先跑) ---
         print("\n[DataStore] Running Stage2 IBD Screener (must run first)...")
         count_s2, df_s2, tickers_s2 = run_stage2_screener(verbose=False)
         print(f"[DataStore] Stage2 Screener complete. Found {count_s2} stocks.\n")
+
+        if args.screener_only and count_s2 == 0:
+            raise RuntimeError("Stage2 screener failed or returned an empty whitelist")
 
         # --- EPS Screener (豁免，不做 Stage2 过滤) ---
         print(f"\n[DataStore] Running EPS Screener (min_eps_growth>={args.min_eps_growth}%) before download...")
@@ -254,6 +257,8 @@ if __name__ == "__main__":
             print(f"[DataStore] 52-Week New High Screener complete. Found {count_52} stocks (after Stage2 filter).\n")
         except Exception as e:
             print(f"[DataStore] 52-Week New High Screener failed: {e}\n")
+            if args.screener_only:
+                raise
 
         # --- Weekly Volume Breakout Screener ---
         try:
@@ -264,10 +269,14 @@ if __name__ == "__main__":
             print(f"[DataStore] Weekly Volume Breakout Screener complete. Found {count_vol} stocks (after Stage2 filter).\n")
         except Exception as e:
             print(f"[DataStore] Weekly Volume Breakout Screener failed: {e}\n")
+            if args.screener_only:
+                raise
     else:
         print("\n[DataStore] Skipping Screener phase (--skip-screener specified).\n")
 
     if args.screener_only:
+        if args.skip_screener:
+            parser.error("--screener-only and --skip-screener are mutually exclusive")
         print("[DataStore] Exiting early (--screener-only specified).")
         exit(0)
 

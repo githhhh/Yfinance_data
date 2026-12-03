@@ -35,8 +35,12 @@ fi
 mkdir -p results_pkl
 
 echo "[LocalDataUpdate] running screener and merge"
-if ! python DataStore.py --screener-only --min-eps-growth=150; then
-    echo "[LocalDataUpdate] warning: screener failed; preserving existing data-update.yml continue-on-error semantics" >&2
+if python scripts/run_local_screener.py; then
+    :
+else
+    rc=$?
+    if [ "$rc" -ne 3 ]; then exit "$rc"; fi
+    echo "[LocalDataUpdate] warning: using the previous validated Screener snapshot" >&2
 fi
 
 echo "[LocalDataUpdate] provider=$PROVIDER: running 2Y daily download"
@@ -65,8 +69,6 @@ find results_pkl -name "*.pkl" ! -name "*${TODAY}*" -delete
 
 echo "[LocalDataUpdate] publishing validated data artifacts"
 python scripts/publish_owned.py --message "Update stock data [skip ci]" -- \
-  results_pkl/ us/52wk_new_high_results.csv us/eps_growth_screener_results.csv \
-  us/weekly_vol_screener_results.csv us/stage2/stage2_screener_filter.csv \
-  us/stage2/stage2_whitelist.csv
+  results_pkl/ us/stage2/stage2_screener_filter.csv
 
 echo "[LocalDataUpdate] validated PKL snapshots are ready for the strategy run"

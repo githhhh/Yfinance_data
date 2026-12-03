@@ -20,16 +20,9 @@ Pass 2 - 次新股/IPO 豁免:
 import os
 import logging
 import pandas as pd
-from tradingview_screener import Query, col
 
 WHITELIST_PATH = os.path.join("us", "stage2", "stage2_whitelist.csv")
 
-# 公共基础过滤条件
-COMMON_FILTERS = [
-    col('exchange').isin(['AMEX', 'CBOE', 'NASDAQ', 'NYSE']),
-    col('close') >= 15,
-    col('active_symbol') == True,
-]
 
 
 def run_screener(output_file=WHITELIST_PATH, verbose=True):
@@ -49,6 +42,14 @@ def run_screener(output_file=WHITELIST_PATH, verbose=True):
 
 def _query_stage2(output_file, verbose):
     """双 Pass 查询: Stage2 主体 + 次新股豁免"""
+    from tradingview_screener import Query, col
+
+    # 公共基础过滤条件
+    common_filters = [
+        col('exchange').isin(['AMEX', 'CBOE', 'NASDAQ', 'NYSE']),
+        col('close') >= 15,
+        col('active_symbol') == True,
+    ]
 
     # Pass 1: Stage 2 主体（普通股 + ADR 合并查询）
     # type in [stock, dr] + 排除 preferred，ADR 天然不含 preferred typespecs
@@ -61,7 +62,7 @@ def _query_stage2(output_file, verbose):
             'earnings_per_share_diluted_yoy_growth_fq', 'price_52_week_high',
         )
         .where(
-            *COMMON_FILTERS,
+            *common_filters,
             col('type').isin(['stock', 'dr']),
             col('typespecs').has_none_of('preferred'),
             col('close') >= col('SMA40|1W'),      # Price > 200-day MA
@@ -85,7 +86,7 @@ def _query_stage2(output_file, verbose):
             'earnings_per_share_diluted_yoy_growth_fq', 'price_52_week_high',
         )
         .where(
-            *COMMON_FILTERS,
+            *common_filters,
             col('type').isin(['stock', 'dr']),
             col('typespecs').has_none_of('preferred'),
             col('relative_volume_10d_calc|1W') >= 1.3,
@@ -98,6 +99,9 @@ def _query_stage2(output_file, verbose):
     )
     if verbose:
         print(f"[Stage2] Pass 2 次新股: {len(df_ipo)} 只")
+
+    if (count_main and df_main.empty) or (count_ipo and df_ipo.empty):
+        raise RuntimeError("Stage2 screener returned a positive count without rows")
 
     # 合并 (次新股的 SMA40|1W 全为 NaN，统一 dtype 避免 FutureWarning)
     if not df_ipo.empty and 'SMA40|1W' in df_ipo.columns:

@@ -5,6 +5,12 @@ on:
     branches: [main]
     paths:
       - 'DataStore.py'
+      - '*_screener.py'
+      - 'scripts/run_local_screener.py'
+      - 'scripts/run_local_data_update.sh'
+      - 'tests/test_local_*'
+      - 'tests/test_tradingview_*'
+      - '.github/workflows/data-update*.yml'
       - 'data_providers/**'
       - 'tests/test_*provider*.py'
       - 'tests/test_market_data_integrity.py'
@@ -32,7 +38,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install focused test dependencies
-        run: pip install pandas==2.3.3 requests==2.34.2 pytest==8.3.4 yfinance==1.0 tradingview-screener==3.2.1
+        run: pip install pandas==2.3.3 requests==2.34.2 pytest==8.3.4 yfinance==1.0
 
       - name: Scan repository and history
         run: python security_scan.py --history

@@ -43,13 +43,10 @@ jobs:
         run: mkdir -p results_pkl
 
       - name: Install dependencies
-        run: pip install yfinance==1.0 tradingview-screener==3.2.1
+        run: pip install yfinance==1.0
 
-      - name: Run Screener and Merge
-        continue-on-error: true
-        run: |
-          echo "Screener execution started at: $(date +"%Y-%m-%d %H:%M:%S %Z")"
-          python DataStore.py --screener-only --min-eps-growth=150
+      - name: Use published Screener inputs
+        run: echo 'Using the latest locally published Screener CSVs (no live screening in Actions).'
 
       - name: Run weekly data download script
         env:
@@ -83,4 +80,4 @@ jobs:
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
           gh auth setup-git
-          python scripts/publish_owned.py --message "Update weekly stock data (5Y-1WK) [skip ci]" -- results_pkl/ us/52wk_new_high_results.csv us/eps_growth_screener_results.csv us/weekly_vol_screener_results.csv us/stage2/stage2_screener_filter.csv us/stage2/stage2_whitelist.csv
+          python scripts/publish_owned.py --message "Update weekly stock data (5Y-1WK) [skip ci]" -- results_pkl/ us/stage2/stage2_screener_filter.csv

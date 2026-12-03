@@ -20,7 +20,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 import yfinance as yf
-from tradingview_screener import Query, col
+import sys
+from types import SimpleNamespace
 
 import weekly_vol_screener
 from data_providers.schwab_provider import SchwabCredentials, SchwabDataProvider
@@ -98,10 +99,17 @@ def test_tradingview_screener_path_does_not_round_source_precision(monkeypatch, 
         ]
     )
 
-    monkeypatch.setattr(
-        weekly_vol_screener,
-        "Query",
-        lambda: _FakeTradingViewQuery(source),
+    class FakeColumn:
+        def isin(self, values): return self
+        def has(self, value): return self
+        def has_none_of(self, value): return self
+        def __eq__(self, value): return self
+        def __ge__(self, value): return self
+
+    monkeypatch.setitem(
+        sys.modules, "tradingview_screener",
+        SimpleNamespace(Query=lambda: _FakeTradingViewQuery(source),
+                        col=lambda name: FakeColumn()),
     )
     monkeypatch.setattr(weekly_vol_screener, "load_whitelist", lambda: None)
 
@@ -180,6 +188,8 @@ def _prepare_live_schwab_credentials() -> SchwabCredentials:
 
 
 def _fetch_tradingview_snapshot(symbols: tuple[str, ...]) -> dict[str, pd.Series]:
+    from tradingview_screener import Query, col
+
     _, frame = (
         Query()
         .select(*TV_FIELDS)
