@@ -26,6 +26,10 @@ cd "$DATA_REPO_ROOT"
 
 # Formal local updates must run from a checkout that can fast-forward to the
 # authoritative main branch. Local developer changes/divergence fail closed.
+if [ "$(git branch --show-current)" != "main" ] || [ -n "$(git status --porcelain)" ]; then
+    echo "[LocalDataUpdate] requires a clean main checkout" >&2
+    exit 1
+fi
 git pull --ff-only origin main
 # Watch pairing and historical COMPLETE baselines require complete commit
 # ancestry. Local depth-1 clones cannot authenticate the latest Pool/Watch.

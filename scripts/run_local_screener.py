@@ -18,15 +18,31 @@ SCREENER_PATHS = (
     "us/52wk_new_high_results.csv",
     "us/weekly_vol_screener_results.csv",
 )
+# Existing published CSV headers. Do not silently accept a changed vendor
+# response schema or a partially populated snapshot.
+COMMON_COLUMNS = (
+    "ticker", "code", "eps_growth", "vol_ratio_1w", "close", "open|1W",
+    "high|1W", "low|1W", "volume|1W", "market_cap_basic", "sector", "industry",
+)
+SCREENER_COLUMNS = {
+    SCREENER_PATHS[0]: (
+        "ticker", "code", "close", "SMA10|1W", "SMA40|1W", "sector",
+        "industry", "eps_yoy_growth", "price_52_week_high",
+    ),
+    SCREENER_PATHS[1]: COMMON_COLUMNS,
+    SCREENER_PATHS[2]: (*COMMON_COLUMNS, "price_52_week_high", "High.All", "change|1W"),
+    SCREENER_PATHS[3]: (*COMMON_COLUMNS, "change|1W"),
+}
 STALE_INPUTS = 3
 
 
 def validate_snapshot(root: Path) -> None:
     for relative in SCREENER_PATHS:
         with (root / relative).open(encoding="utf-8-sig", newline="") as handle:
-            reader = csv.DictReader(handle)
-            if not reader.fieldnames or "code" not in reader.fieldnames:
-                raise ValueError(f"Missing code column: {relative}")
+            reader = csv.DictReader(handle, strict=True)
+            fields = reader.fieldnames or []
+            if len(fields) != len(set(fields)) or set(fields) != set(SCREENER_COLUMNS[relative]):
+                raise ValueError(f"Unexpected CSV schema: {relative}")
             count = 0
             for row in reader:
                 if None in row or any(value is None for value in row.values()):
@@ -53,6 +69,7 @@ def refresh(root: Path, publish) -> int:
     assert_clean_main(root)
     git(root, "pull", "--ff-only", "origin", "main")
     base = git(root, "rev-parse", "HEAD")
+    assert_clean_main(root)
     if base != git(root, "rev-parse", "origin/main"):
         raise RuntimeError("Local Screener refuses unpublished commits")
 
@@ -65,7 +82,7 @@ def refresh(root: Path, publish) -> int:
                  "--min-eps-growth=150"], cwd=staging, check=True,
             )
             validate_snapshot(staging)
-        except (subprocess.CalledProcessError, OSError, ValueError) as error:
+        except (subprocess.CalledProcessError, OSError, ValueError, csv.Error) as error:
             assert_clean_main(root)
             if git(root, "rev-parse", "HEAD") != base:
                 raise RuntimeError("Data checkout changed during screening") from error
