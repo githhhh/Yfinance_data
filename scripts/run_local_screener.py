@@ -62,7 +62,7 @@ def assert_clean_main(root: Path) -> None:
     if git(root, "branch", "--show-current") != "main":
         raise RuntimeError("Local Screener requires the main checkout")
     if git(root, "status", "--porcelain"):
-        raise RuntimeError("Local Screener requires a clean data checkout")
+        raise RuntimeError("Local Screener requires a clean data checkout; inspect git status before retrying")
 
 
 def refresh(root: Path, publish) -> int:
@@ -71,7 +71,7 @@ def refresh(root: Path, publish) -> int:
     base = git(root, "rev-parse", "HEAD")
     assert_clean_main(root)
     if base != git(root, "rev-parse", "origin/main"):
-        raise RuntimeError("Local Screener refuses unpublished commits")
+        raise RuntimeError("Local Screener refuses unpublished commits; inspect git log origin/main..HEAD before retrying")
 
     with tempfile.TemporaryDirectory(prefix="local-screener-") as directory:
         staging = Path(directory)
@@ -83,9 +83,12 @@ def refresh(root: Path, publish) -> int:
             )
             validate_snapshot(staging)
         except (subprocess.CalledProcessError, OSError, ValueError, csv.Error) as error:
+            # The fallback must still match the current published checkout.
+            git(root, "fetch", "--no-tags", "origin", "main")
             assert_clean_main(root)
-            if git(root, "rev-parse", "HEAD") != base:
-                raise RuntimeError("Data checkout changed during screening") from error
+            if (git(root, "rev-parse", "HEAD") != base
+                    or git(root, "rev-parse", "origin/main") != base):
+                raise RuntimeError("Data checkout changed during screening; sync and retry") from error
             validate_snapshot(root)
             print(f"[LocalScreener] screening failed; retaining published inputs: {error}",
                   file=sys.stderr)
@@ -100,8 +103,15 @@ def refresh(root: Path, publish) -> int:
             for relative in SCREENER_PATHS:
                 shutil.copyfile(staging / relative, root / relative)
 
-        publish([str(root / p) for p in SCREENER_PATHS],
-                message="Update Screener inputs [skip ci]", before_stage=prepare)
+        try:
+            publish([str(root / p) for p in SCREENER_PATHS],
+                    message="Update Screener inputs [skip ci]", before_stage=prepare)
+        except Exception:
+            print("[LocalScreener] publication failed; no download should follow. "
+                  "Inspect git status, git fetch origin main, and git log origin/main..HEAD. "
+                  "Do not reset or push unreviewed changes; reconcile the four owned CSVs "
+                  "before retrying.", file=sys.stderr)
+            raise
     print("[LocalScreener] validated Screener inputs published")
     return 0
 

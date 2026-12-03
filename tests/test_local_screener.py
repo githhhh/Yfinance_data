@@ -126,3 +126,25 @@ def test_real_git_publication_owns_only_screener_files(tmp_path, monkeypatch):
     changed = runner.git(root, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD")
     assert set(changed.splitlines()) == set(runner.SCREENER_PATHS)
     assert not runner.git(root, "status", "--porcelain")
+
+
+def test_failed_scan_rejects_remote_drift_instead_of_claiming_fallback(checkout, monkeypatch):
+    original_git = runner.git
+    fetched = False
+
+    def drift(root, *args):
+        nonlocal fetched
+        if args == ("fetch", "--no-tags", "origin", "main"):
+            fetched = True
+        if fetched and args == ("rev-parse", "origin/main"):
+            return "advanced"
+        return original_git(root, *args)
+
+    def fail(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, "scan")
+
+    monkeypatch.setattr(runner, "git", drift)
+    monkeypatch.setattr(runner.subprocess, "run", fail)
+    with pytest.raises(RuntimeError, match="changed during screening"):
+        runner.refresh(checkout, lambda *a, **k: pytest.fail("published"))
+    assert all("OLD" in (checkout / p).read_text() for p in runner.SCREENER_PATHS)

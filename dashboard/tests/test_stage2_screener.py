@@ -22,15 +22,7 @@ class _FakeColumn:
         return self
 
 
-def _install_fake_tradingview_module():
-    fake_module = types.ModuleType("tradingview_screener")
-    fake_module.Query = object
-    fake_module.col = lambda _name: _FakeColumn()
-    sys.modules.setdefault("tradingview_screener", fake_module)
-
-
 def test_stage2_screener_exports_eps_and_52w_high_columns(tmp_path, monkeypatch):
-    _install_fake_tradingview_module()
     stage2_screener = importlib.import_module("stage2_screener")
 
     class FakeQuery:
@@ -85,7 +77,10 @@ def test_stage2_screener_exports_eps_and_52w_high_columns(tmp_path, monkeypatch)
         def get_scanner_data(self):
             return len(self._frame), self._frame
 
-    monkeypatch.setattr(stage2_screener, "Query", FakeQuery)
+    fake_module = types.ModuleType("tradingview_screener")
+    fake_module.Query = FakeQuery
+    fake_module.col = lambda _name: _FakeColumn()
+    monkeypatch.setitem(sys.modules, "tradingview_screener", fake_module)
 
     output_file = tmp_path / "stage2_whitelist.csv"
     total, df, tickers = stage2_screener._query_stage2(str(output_file), verbose=False)

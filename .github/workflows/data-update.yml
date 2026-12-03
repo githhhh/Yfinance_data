@@ -1,8 +1,15 @@
 name: Update Stock Data (Combined)
+# The caller supplies a unique title so it can identify exactly its own run.
+run-name: ${{ inputs.request_id || 'Update Stock Data (Combined)' }}
 
 on:
   workflow_dispatch:
     inputs:
+      request_id:
+        description: 'Optional unique caller correlation ID (automatic callers only)'
+        required: false
+        default: ''
+        type: string
       exclude_tickers:
         description: 'Manual-only temporary excluded symbols (comma-separated, e.g. LXP)'
         required: false
