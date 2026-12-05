@@ -12,7 +12,6 @@
 
   // Contract: Reference only; never used by Pool, Gate, Top3 or default ordering.
   let dashboard = null;
-  let dashboardPromise = null;
   let reference = {
     status: "loading",
     sourceDate: null,
@@ -464,33 +463,12 @@
     });
   }
 
-  function updateSelected() {
-    const selected = app.querySelector(".selected-strip:not(.empty)");
-    if (!selected) return;
-    const code = selected.querySelector(".selected-code")?.textContent?.trim();
-    if (!code) return;
-    const cell = [...selected.querySelectorAll(".selected-cell")].find(
-      (item) => item.querySelector(".selected-key")?.textContent?.trim() === "RS Reference",
-    );
-    const value = plainRsNode(cell?.querySelector(".selected-value"));
-    const mobileValue = app.querySelector("[data-mobile-rs-reference]");
-    if (!value && !mobileValue) return;
-
-    const setBoth = (html, plain) => {
-      if (value && value.innerHTML !== html) value.innerHTML = html;
-      if (mobileValue && mobileValue.innerHTML !== html) mobileValue.innerHTML = html;
-      if (!html && value && value.textContent !== plain) value.textContent = plain;
-      if (!html && mobileValue && mobileValue.textContent !== plain) mobileValue.textContent = plain;
-    };
-
-    const state = stateFor();
+  function updateReferenceValue(node, code, state) {
+    if (!node) return;
     const rating = ratingFor(code);
-    if (state === "loading") {
-      setBoth("", "—");
-      return;
-    }
-    if (state === "unavailable" || !rating || rating.current === null) {
-      setBoth("", "N/A");
+    if (state === "loading" || state === "unavailable" || !rating || rating.current === null) {
+      const plain = state === "loading" ? "—" : "N/A";
+      if (node.textContent !== plain || node.childElementCount) node.textContent = plain;
       return;
     }
     const suffix = [
@@ -499,7 +477,25 @@
       `6M ${rating.m6 ?? "N/A"}`,
     ].join(" · ");
     const html = `${rating.current} <small>${suffix}</small>`;
-    setBoth(html, "");
+    if (node.innerHTML !== html) node.innerHTML = html;
+  }
+
+  function updateSelected() {
+    const state = stateFor();
+    const selected = app.querySelector(".selected-strip:not(.empty)");
+    const code = selected?.querySelector(".selected-code")?.textContent?.trim();
+    if (code) {
+      const cell = [...selected.querySelectorAll(".selected-cell")].find(
+        (item) => item.querySelector(".selected-key")?.textContent?.trim() === "RS Reference",
+      );
+      updateReferenceValue(plainRsNode(cell?.querySelector(".selected-value")), code, state);
+    }
+
+    // Stock and Industry retain independent detail rows. Bind each reference
+    // to its own ticker, including when its pane is hidden.
+    app.querySelectorAll("[data-mobile-rs-reference]").forEach((node) => {
+      updateReferenceValue(node, node.dataset.mobileRsReference, state);
+    });
   }
 
   function infoHeader() {
@@ -650,22 +646,8 @@
   }
 
   async function ensureDashboard() {
-    if (dashboard) return dashboard;
-    if (!dashboardPromise) {
-      dashboardPromise = fetch("./data/dashboard.json", { cache: "no-store" })
-        .then((response) => {
-          if (!response.ok) throw new Error(`Dashboard HTTP ${response.status}`);
-          return response.json();
-        })
-        .then((payload) => {
-          dashboard = payload;
-          return payload;
-        })
-        .finally(() => {
-          dashboardPromise = null;
-        });
-    }
-    return dashboardPromise;
+    if (!dashboard) dashboard = await window.BFDashboardData.whenPoolReady();
+    return dashboard;
   }
 
   async function loadReference({ preserve = false } = {}) {
@@ -765,5 +747,11 @@
 
   ensureStyles();
   scheduleRefresh();
-  loadReference();
+  app.addEventListener("bf-view-hidden", closePopover);
+  // Only a successfully rendered Pool releases the dependent consumers.
+  // RS-source failures retain the existing explicit Refresh/Retry semantics.
+  window.BFDashboardData.whenPoolReady().then(payload => {
+    dashboard = payload;
+    return loadReference();
+  });
 })();

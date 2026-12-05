@@ -11,6 +11,8 @@
   <title>Breakout Pool</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./watch.css">
+  <link rel="stylesheet" href="./navigation.css">
   <style>
     .table-shell {
       overscroll-behavior-x: none;
@@ -76,8 +78,7 @@
   </style>
 </head>
 <body>
-  <a href="./pool-exit-watch.html" style="position:fixed;right:12px;bottom:12px;z-index:99999;background:#243247;color:#e9f2fb;padding:7px 11px;border-radius:9px;font:600 12px system-ui;text-decoration:none">Pool Exit Watch</a>
-  <main id="app" class="app-shell" aria-live="polite">
+  <main id="app" class="app-shell" data-dashboard-view="pool" hidden aria-live="polite">
     <section class="boot-card">
       <div class="boot-mark"></div>
       <div>
@@ -86,7 +87,56 @@
       </div>
     </section>
   </main>
+ <section id="structure-view" class="watch-layout" data-dashboard-view="structure" hidden>
+  <header class="watch-heading"><div><h1>Structure Watch</h1><p id="structure-asof" class="watch-subtitle">Loading observation…</p></div><div id="structure-count" class="watch-count"></div></header>
+  <section class="watch-events" aria-label="Current structure focus">
+   <button class="watch-event" type="button" data-structure-filter="NEAR_BREAKOUT" aria-pressed="false"><span class="watch-event-label">Awaiting Breakout</span><strong class="watch-event-value" id="structure-near-count">—</strong><span class="watch-event-caption" id="structure-breakout-total">Near Ceiling</span></button>
+   <button class="watch-event" type="button" data-structure-filter="AWAITING_POOL_ENTRY" aria-pressed="false"><span class="watch-event-label">Awaiting Entry</span><strong class="watch-event-value" id="structure-entry-count">—</strong></button>
+   <button class="watch-event" type="button" data-structure-filter="CEILING_LOST" aria-pressed="false"><span class="watch-event-label">Ceiling Lost</span><strong class="watch-event-value" id="structure-lost-count">—</strong></button>
+  </section>
+  <div class="watch-toolbar"><span class="watch-title">Current structure · not in BF Pool</span><div class="watch-toolbar-right">
+    <label class="watch-filter">State <select id="structure-state"><option value="DEFAULT">Focus</option><option value="NEAR_BREAKOUT">Near Breakout</option><option value="ALL">All</option><option value="AWAITING_BREAKOUT">Awaiting Breakout</option><option value="AWAITING_POOL_ENTRY">Awaiting Pool Entry</option><option value="CEILING_LOST">Ceiling Lost</option><option value="TREND_ENDED">Trend Ended</option><option value="STRUCTURE_UNAVAILABLE">Unavailable</option></select></label>
+  </div></div>
+  <div id="structure-summary" class="watch-subtitle"></div>
+  <section id="structure-detail" class="watch-selected" aria-label="Selected current structure"></section>
+  <div class="watch-table-wrap" id="structure-list-shell" role="region" aria-label="Structure Watch observations" tabindex="0">
+    <table class="watch-table"><thead><tr><th>Code</th><th>State / Event</th><th>Ceiling</th><th>Vs</th></tr></thead><tbody id="structure-rows"></tbody></table>
+  </div>
+ </section>
+ <section id="exit-view" class="watch-layout" data-dashboard-view="exit" hidden>
+ <header class="watch-heading"><div><h1>Exit Watch</h1><p id="asof" class="watch-subtitle">Loading observation…</p></div><div id="count" class="watch-count"></div></header>
+ <section class="watch-events" aria-label="New confirmed events this snapshot">
+  <button class="watch-event" type="button" id="confirmed" data-event-filter="PENDING_CONFIRMED" aria-pressed="false"><span class="watch-event-label">Pending Confirmed</span><strong class="watch-event-value" id="confirmed-count">—</strong><span class="watch-event-caption">Native first-confirmation path · after Lost</span></button>
+  <button class="watch-event" type="button" id="reclaimed" data-event-filter="CEILING_RECLAIMED" aria-pressed="false"><span class="watch-event-label">Ceiling Reclaimed</span><strong class="watch-event-value" id="reclaimed-count">—</strong><span class="watch-event-caption">Native first-confirmation path · this snapshot</span></button>
+ </section>
+ <div class="watch-toolbar"><span class="watch-title" id="list-title">Observation</span><div class="watch-toolbar-right">
+  <label class="watch-filter">Period <select id="period"><option value="complete">Complete</option><option value="midweek">Midweek</option></select></label>
+  <label class="watch-filter">Exit <select id="reason"><option value="ALL">All</option><option>CEILING</option><option>MA_DEATH_CROSS</option><option>MA_IPO</option><option>MA</option><option>NO_CEILING</option><option>UNVERIFIED</option></select></label>
+  <button class="watch-clear" type="button" id="clear" hidden>All events</button>
+ </div></div>
+ <section class="watch-selected" id="selected" aria-label="Selected observation"><div class="watch-empty-selected">Select a ticker to inspect the original Ceiling and observed event path.</div></section>
+ <div class="watch-table-wrap" id="list-shell" role="region" aria-label="Exit Watch observations" tabindex="0">
+  <table class="watch-table"><thead><tr><th>Code</th><th>Observation</th><th>Vs Old</th><th>Weeks</th><th>Exit reason</th></tr></thead><tbody id="rows"></tbody></table>
+ </div>
+ </section>
+  <nav class="dashboard-dock" aria-label="Dashboard views">
+    <button type="button" class="dock-handle" aria-label="Show navigation" aria-expanded="false" aria-controls="dock-items"><span></span></button>
+    <div id="dock-items" class="dock-items">
+      <button type="button" id="view-pool" data-dock-view="pool" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Pool</span>
+      </button>
+      <button type="button" id="view-exit" data-dock-view="exit" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10h20" stroke-dasharray="2 3"/><path d="M2 5l4-2 4 14h5l6-11"/><circle cx="13" cy="17" r="1.3" fill="currentColor" stroke="none"/></svg><span>Exit Watch</span>
+      </button>
+      <button type="button" id="view-structure" data-dock-view="structure" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-6m5 6v-9m5 9v-5m5 5V9M3 11l6-6 5 4 7-7"/></svg><span>Structure</span>
+      </button>
+    </div>
+  </nav>
   <noscript>This review dashboard requires JavaScript.</noscript>
+  <script src="./dashboard_data.js" defer></script>
+  <script src="./navigation_runtime.js" defer></script>
+  <script src="./watch_runtime.js" defer></script>
   <script src="./app.js" defer></script>
   <script src="./rs_runtime.js" defer></script>
   <script src="./table_enhancements.js" defer></script>

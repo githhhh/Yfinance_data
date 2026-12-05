@@ -1,16 +1,16 @@
 from pathlib import Path
 
 def test_watch_html_uses_separate_payload_and_has_core_labels():
-    path=Path(__file__).parents[1]/"pool-exit-watch.html"
-    source=path.read_text(encoding="utf-8")
+    root=Path(__file__).parents[1]
+    source=(root/"watch_runtime.js").read_text(encoding="utf-8") + (root/"dashboard_data.js").read_text(encoding="utf-8")
     assert "pool_exit_watch.json" in source
-    assert "CEILING" in source and "MA" in source
+    assert "CEILING" in source and "<option>MA</option>" in (root/"index.html").read_text(encoding="utf-8")
     assert "events" in source
 
 
 def test_details_include_current_and_frozen_ceiling():
     root=Path(__file__).parents[1]
-    page=(root/'pool-exit-watch.html').read_text(encoding='utf-8')
+    page=(root/'watch_runtime.js').read_text(encoding='utf-8')
     builder=(root/'build_static.py').read_text(encoding='utf-8')
     assert 'Original Ceiling' in page and 'Pending High' in page
     assert 'Observed path' in page and 'Lost → Confirm' in page
@@ -153,7 +153,7 @@ def test_thursday_complete_on_good_friday_week_is_valid_baseline(tmp_path):
 
 def test_midweek_page_explicitly_labels_complete_fallback():
     root = Path(__file__).parents[1]
-    source = (root / "pool-exit-watch.html").read_text(encoding="utf-8")
+    source = (root / "watch_runtime.js").read_text(encoding="utf-8")
     assert "midweek_fallback" in source
     assert "Midweek unavailable/stale" in source
 
@@ -201,7 +201,7 @@ def test_static_watch_page_does_not_show_stale_published_watch_after_pool_only_c
 def test_missing_data_pending_is_not_labeled_as_verified_exit_in_watch_ui():
     from pathlib import Path
 
-    page = (Path(__file__).parents[1] / "pool-exit-watch.html").read_text(encoding="utf-8")
+    page = (Path(__file__).parents[1] / "watch_runtime.js").read_text(encoding="utf-8")
     assert 'function pendingData(row)' in page
     assert 'e.type==="POOL_EXIT"' in page
     assert "No verified Pool Exit" in page
@@ -214,7 +214,7 @@ def test_watch_exit_date_uses_verified_event_not_first_missing_week():
     """Deferred exit dates must not masquerade as the first failed Yahoo week."""
     from pathlib import Path
 
-    page = (Path(__file__).parents[1] / "pool-exit-watch.html").read_text(encoding="utf-8")
+    page = (Path(__file__).parents[1] / "watch_runtime.js").read_text(encoding="utf-8")
     assert 'function lastExitWeek(row)' in page
     assert ' · Exit observed: ' in page
     assert 'esc(lastExitWeek(row)||"—")' in page
@@ -222,10 +222,11 @@ def test_watch_exit_date_uses_verified_event_not_first_missing_week():
 
 def test_trend_ended_is_terminal_and_excluded_from_active_focus():
     from pathlib import Path
-    html = (Path(__file__).resolve().parents[1] / "pool-exit-watch.html").read_text(encoding="utf-8")
+    html = (Path(__file__).resolve().parents[1] / "watch_runtime.js").read_text(encoding="utf-8")
     assert 'if(row.phase==="TREND_ENDED")return false;' in html
     assert 'if(r.phase==="TREND_ENDED")return "Trend Ended";' in html
     assert 'var rank=function(r){return r.phase==="TREND_ENDED"?5:' in html
     assert 'Confirmed week "+ended.confirm_week' in html
-    assert "<option>MA_DEATH_CROSS</option>" in html
-    assert "<option>MA_IPO</option>" in html
+    markup = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
+    assert "<option>MA_DEATH_CROSS</option>" in markup
+    assert "<option>MA_IPO</option>" in markup
