@@ -1280,7 +1280,10 @@
   }
 
   // A source refresh replaces only the industry data pane, never the entire Dashboard.
+  let industryRefreshPending = false;
   function refreshIndustryReference() {
+    if (app.hidden) { industryRefreshPending = true; return; }
+    industryRefreshPending = false;
     if (!data || !state) return;
     const prior = app.querySelector("[data-industry-list]");
     if (!prior) return;
@@ -1488,9 +1491,7 @@
 
   async function boot() {
     try {
-      const response = await fetch("./data/dashboard.json", { cache: "no-store" });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      data = await response.json();
+      data = await window.BFDashboardData.loadPool();
       if (!data?.views?.weekend?.rows) throw new Error("Dashboard payload is incomplete");
       state = initialState();
       render();
@@ -1500,5 +1501,9 @@
   }
 
   app.addEventListener("bf-rs-updated", refreshIndustryReference);
-  boot();
+  app.addEventListener("bf-view-shown", () => {
+    if (industryRefreshPending) refreshIndustryReference();
+  });
+  if (app.hidden) app.addEventListener("bf-view-shown", boot, { once: true });
+  else boot();
 })();

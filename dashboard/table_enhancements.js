@@ -461,6 +461,7 @@
   document.addEventListener("pointerdown", (event) => {
     if (qualityTooltipPinned && !event.target.closest?.("[data-quality-info]")) hideQualityTooltip(true);
   });
+  app.addEventListener("bf-view-hidden", () => hideQualityTooltip(true));
   window.addEventListener("resize", positionQualityTooltip);
   window.addEventListener("scroll", () => hideQualityTooltip(true), true);
 
@@ -650,16 +651,14 @@
   const observer = new MutationObserver(scheduleEnhance);
   observer.observe(app, { childList: true, subtree: true });
 
-  fetch("./data/dashboard.json", { cache: "no-store" })
-    .then((response) => {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.json();
-    })
-    .then((payload) => {
-      dashboardData = payload;
-      scheduleEnhance();
-    })
-    .catch(() => {
-      dashboardData = null;
-    });
+  function loadRanges() {
+    window.BFDashboardData.loadPool()
+      .then((payload) => {
+        dashboardData = payload;
+        scheduleEnhance();
+      })
+      .catch(() => { dashboardData = null; });
+  }
+  if (app.hidden) app.addEventListener("bf-view-shown", loadRanges, { once: true });
+  else loadRanges();
 })();

@@ -1,26 +1,33 @@
-# Breakout Pool Local Dashboard
+# Static Breakout Review Dashboard
 
-Local Streamlit dashboard for `breakout_follow_pool.csv`.
+The GitHub Pages dashboard is a static, browser-based review workspace for
+Pool, Exit Watch and Structure. The three views share navigation and data loading
+but retain independent review state. Python projection and publication remain
+authoritative; browser code does not implement the BF strategy.
 
-## Run
+## Build and preview
+
+From the repository root in `quant_env`:
 
 ```bash
-python dashboard/run_app.py --csv us/breakout_follow_pool.csv
+python dashboard/build_static.py --output /tmp/yfinance-dashboard-site
+python -m http.server 8000 --directory /tmp/yfinance-dashboard-site
 ```
+
+Open `http://localhost:8000/`. The legacy `pool-exit-watch.html` URL
+forwards to the unified dashboard; `index.html#exit` and
+`index.html#structure` go directly to the corresponding view.
 
 ## Verify
 
 ```bash
-python dashboard/self_check.py --csv us/breakout_follow_pool.csv
+python dashboard/self_check.py --csv us/breakout_follow_pool.csv --midweek-csv us/breakout_follow_pool_midweek.csv
 python -m pytest dashboard/tests -q
+node dashboard/tests/review_ui_contract.cjs
 ```
 
-## Logic Notes
+The Pages workflow also runs desktop and mobile Chromium smoke tests against
+the generated static site.
 
-- Custom Filter mode combines every enabled core and advanced condition with AND.
-- Disabled advanced filters do not participate in filtering.
-- C Rank Reference mode ignores Custom Filter mode conditions and sorts only by `rank_C_continuous asc` after `signal=True`.
-- Default review starts from `Review: All Signals`, so signal-quality charts can show valid and invalid rows instead of collapsing to 100% valid.
-- `Action: Clean Entry` is the tighter confirmed-entry preset for a buy-zone style working list.
-- Charts are auxiliary only. They read the current filtered DataFrame and do not mutate global filters.
-- Default chart dimensions are `Signal Quality Matrix`, `Structure Action Map`, and an expandable sector concentration view.
+See the [authoritative interaction and review-flow specification](../doc/STATIC_REVIEW_DASHBOARD_SPEC.md)
+for the design, data ownership, navigation behavior, and acceptance criteria.

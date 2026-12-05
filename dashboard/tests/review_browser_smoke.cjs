@@ -124,7 +124,7 @@ async function ready() {
 }
 (async () => {
   await ready();
-  const executablePath = ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"]
+  const executablePath = process.env.CHROMIUM_EXECUTABLE || ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"]
     .find(p => fs.existsSync(p));
   const browser = await chromium.launch(executablePath ? { executablePath, headless: true, args: ["--no-sandbox"] } : { channel: "chrome", headless: true });
   try {
@@ -137,11 +137,37 @@ async function ready() {
     ]) {
       const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
       page.on("pageerror", error => { throw error; });
-      await page.route("**/data/dashboard.json", route => route.fulfill({
-        status: 200, contentType: "application/json", body: JSON.stringify(payload),
+      let poolRequests = 0, watchRequests = 0, rsRequests = 0;
+      await page.route("**/data/dashboard.json", route => {
+        poolRequests++;
+        return route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify(payload)});
+      });
+      await page.route("**/repos/Fred6725/rs-log/commits?**", route => {
+        rsRequests++;
+        return route.fulfill({json: [{sha: "fixture-sha", commit: {committer: {date: "2026-10-15T00:00:00Z"}}}]});
+      });
+      await page.route("**/Fred6725/rs-log/fixture-sha/output/rs_stocks.csv", route => route.fulfill({
+        body: "Ticker,Percentile,1M_RS_Percentile,3M_RS_Percentile,6M_RS_Percentile,Industry\n" + payload.views.midweek.rows.map(r => r.code + ",96,92,91,90,Software").join("\n")
       }));
+      await page.route("**/Fred6725/rs-log/fixture-sha/output/rs_industries.csv", route => route.fulfill({
+        body: 'Industry,Percentile,Tickers\nSoftware,92,"' + payload.views.midweek.rows.map(r => r.code).join(",") + '"'
+      }));
+      await page.route("**/data/pool_exit_watch.json", route => {
+        watchRequests++;
+        return route.fulfill({json: {
+          available: true, dates: {complete:"2026-10-09"}, complete:[{
+            code:"RETURNED", snapshot_date:"2026-10-09", phase:"RETURNED", current_in_pool:true,
+            original_ceiling:100, latest_close:101, events:[]
+          }], midweek:[], midweek_fallback:true,
+          structure:{status:"EMPTY", rows:[], meta:{}}
+        }});
+      });
       await page.goto("http://127.0.0.1:8765/", { waitUntil: "domcontentloaded" });
       await page.locator(".review-section").waitFor();
+      await page.waitForFunction(() => window.BFIndustryRS.status() === "ready");
+      assert.equal(poolRequests, 1, "All Pool consumers must share one request");
+      assert.equal(rsRequests, 1);
+      assert.equal(watchRequests, 0, "Watch must be lazy");
       assert.equal(await page.locator(".review-table tbody tr[data-code]").count(), 7, "Changes scope excludes Near");
       assert(await page.locator('[data-action="status"][data-value="NEAR_BREAKOUT"]').isDisabled());
 
@@ -373,8 +399,116 @@ async function ready() {
         "A latest re-entry matching the fixed Weekend zone must not leak into cumulative What Changed");
       assert(!(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2)),
         "Weekend quick group cannot cause Industry overflow");
+      // Verify unified navigation over the existing, already-filtered Industry view.
+      const currentGroup = await page.locator(".industry-group-toggle").first().getAttribute("data-industry");
+      const beforeView = await page.locator(".results-section").getAttribute("data-view");
+      const beforeRows = await page.locator(".industry-stock-table tbody tr[data-code]").count();
+      const beforeLayout = await page.locator("#app").boundingBox();
+      const clickDock = async key => {
+        if (viewport.width > 760) await page.locator(".dock-handle").hover();
+        await page.locator("#view-" + key).click();
+      };
+      if(viewport.width > 760) {
+        await page.mouse.move(viewport.width - 10, 10);
+        await page.waitForFunction(() => !document.querySelector(".dashboard-dock").classList.contains("is-open"));
+        await page.locator(".dock-handle").hover();
+        await page.waitForFunction(() => document.querySelector(".dashboard-dock").classList.contains("is-open"));
+        const openLayout = await page.locator("#app").boundingBox();
+        assert.equal(openLayout.x, beforeLayout.x, "Desktop Dock must not shift content");
+        assert.equal(openLayout.width, beforeLayout.width, "Desktop Dock must not narrow content");
+        await page.mouse.move(viewport.width - 10, 10);
+        await page.waitForFunction(() => !document.querySelector(".dashboard-dock").classList.contains("is-open"));
+      }
+      await page.evaluate(() => {window.__dockTestSession = true;});
+      await clickDock("exit");
+      await page.locator('#rows tr[data-code="RETURNED"]').click();
+      await page.locator('#exit-view a[data-dashboard-link="pool"]:visible').click();
+      assert.equal(await page.locator(".results-section").getAttribute("data-view"), beforeView);
+      assert.equal(await page.locator(".industry-stock-table tbody tr[data-code]").count(), beforeRows);
+      assert.equal(await page.locator(".industry-group-toggle").first().getAttribute("data-industry"), currentGroup);
+      assert.equal(await page.evaluate(() => window.__dockTestSession), true, "Internal link must not reload");
+      await clickDock("structure");
+      await clickDock("pool");
+      assert.equal(poolRequests, 1);
+      assert.equal(watchRequests, 1);
+      assert.equal(rsRequests, 1, "Dock switching must not refresh RS");
+      assert.equal(await page.locator("#view-pool").getAttribute("aria-pressed"), "true");
+      assert.equal(await page.locator("#exit-view").isVisible(), false);
+      assert.equal(await page.locator("#structure-view").isVisible(), false);
       await page.close();
     }
+
+    // Mobile: a slow RS request may finish while Pool is hidden. Long lists
+    // must restore selection and scroll, with their last expanded detail
+    // scrollable above the floating dock.
+    const page = await browser.newPage({viewport:{width:390,height:844}, hasTouch:true, isMobile:true});
+    page.on("pageerror", error => { throw error; });
+    const longPayload = structuredClone(payload);
+    longPayload.views.midweek.rows = Array.from({length:60}, (_,i)=>({
+      ...aOnly, code:"TEST" + String(i).padStart(2,"0")
+    }));
+    let releaseRS;
+    const rsGate = new Promise(resolve => { releaseRS=resolve; });
+    let poolRequests=0, rsRequests=0;
+    await page.route("**/data/dashboard.json", route=>{
+      poolRequests++; return route.fulfill({json:longPayload});
+    });
+    await page.route("**/data/pool_exit_watch.json", route=>route.fulfill({
+      json:{available:true,dates:{},complete:[],midweek:[],structure:{status:"EMPTY",rows:[]}}
+    }));
+    await page.route("**/repos/Fred6725/rs-log/commits?**", async route=>{
+      rsRequests++; await rsGate;
+      await route.fulfill({json:[{sha:"delayed",commit:{committer:{date:"2026-10-15T00:00:00Z"}}}]});
+    });
+    await page.route("**/rs-log/delayed/output/rs_stocks.csv", route=>route.fulfill({
+      body:"Ticker,Percentile,1M_RS_Percentile,3M_RS_Percentile,6M_RS_Percentile,Industry\n"+
+        longPayload.views.midweek.rows.map(r=>r.code+",95,90,85,80,Software").join("\n")
+    }));
+    await page.route("**/rs-log/delayed/output/rs_industries.csv", route=>route.fulfill({
+      body:'Industry,Percentile,Tickers\nSoftware,95,"'+longPayload.views.midweek.rows.map(r=>r.code).join(",")+'"'
+    }));
+    await page.goto("http://127.0.0.1:8765/");
+    await page.locator(".review-section").waitFor();
+    const scrollToEnd = async selector => {
+      await page.locator(selector).evaluate(el=>{el.scrollTop=el.scrollHeight;});
+      await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+    };
+    const assertDetailClear = async selector => {
+      const box=await page.locator(selector).boundingBox();
+      const dock=await page.locator(".dock-items").boundingBox();
+      assert(box && dock && box.y+box.height <= dock.y+2, selector+" must clear Dock");
+    };
+    await scrollToEnd("[data-table-shell]");
+    const lastStock=page.locator(".review-table tbody tr[data-code]").last();
+    const lastCode=await lastStock.getAttribute("data-code");
+    await lastStock.click();
+    await scrollToEnd("[data-table-shell]");
+    await assertDetailClear(".mobile-detail-row");
+    const savedScroll=await page.locator("[data-table-shell]").evaluate(el=>el.scrollTop);
+    const savedOuter=await page.evaluate(()=>scrollY);
+    assert(savedScroll>0);
+    await page.locator("#view-exit").click();
+    releaseRS();
+    await page.waitForFunction(()=>window.BFIndustryRS.status()==="ready");
+    await page.locator("#view-pool").click();
+    assert.equal(await page.locator(".review-table tbody tr[aria-expanded=true]").getAttribute("data-code"),lastCode);
+    assert.equal(await page.locator("[data-table-shell]").evaluate(el=>el.scrollTop),savedScroll);
+    assert.equal(await page.evaluate(()=>scrollY),savedOuter);
+    assert.equal(poolRequests,1);
+    assert.equal(rsRequests,1);
+    await scrollToEnd("[data-table-shell]");
+    await assertDetailClear(".mobile-detail-row");
+    await page.locator('[data-action="toggle-view"]').click();
+    await page.locator(".industry-group-toggle").first().click();
+    await scrollToEnd("[data-industry-list]");
+    await page.locator(".industry-stock-table tbody tr[data-code]").last().click();
+    await scrollToEnd("[data-industry-list]");
+    await assertDetailClear(".industry-detail-row");
+    await page.locator("#view-structure").click();
+    await page.locator("#view-pool").click();
+    assert.equal(await page.locator(".industry-group-toggle").first().getAttribute("aria-expanded"),"true");
+    assert.equal(await page.locator(".industry-detail-row").count(),1);
+    await page.close();
   } finally { await browser.close(); }
   console.log("1680/1360/1024 desktop + 320/350/390/430/760px browser status-layout smoke passed");
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => server.kill());

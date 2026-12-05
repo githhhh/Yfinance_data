@@ -87,7 +87,7 @@
   }
 
   document.addEventListener("click", (event) => {
-    if (event.target.closest?.(
+    if (app.contains(event.target) && event.target.closest?.(
       '[data-action="period"], [data-action="scope"], [data-action="quick"], '
       + '[data-action="clear-quick"], [data-action="status"], '
       + '[data-action="toggle-filters"], [data-action="reset-filters"]',
@@ -95,7 +95,7 @@
   }, true);
 
   document.addEventListener("change", (event) => {
-    if (event.target.matches?.('[data-control="route"], input[type="range"][data-control]')) {
+    if (app.contains(event.target) && event.target.matches?.('[data-control="route"], input[type="range"][data-control]')) {
       captureTableViewport();
     }
   }, true);

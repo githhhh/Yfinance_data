@@ -12,7 +12,6 @@
 
   // Contract: Reference only; never used by Pool, Gate, Top3 or default ordering.
   let dashboard = null;
-  let dashboardPromise = null;
   let reference = {
     status: "loading",
     sourceDate: null,
@@ -650,22 +649,8 @@
   }
 
   async function ensureDashboard() {
-    if (dashboard) return dashboard;
-    if (!dashboardPromise) {
-      dashboardPromise = fetch("./data/dashboard.json", { cache: "no-store" })
-        .then((response) => {
-          if (!response.ok) throw new Error(`Dashboard HTTP ${response.status}`);
-          return response.json();
-        })
-        .then((payload) => {
-          dashboard = payload;
-          return payload;
-        })
-        .finally(() => {
-          dashboardPromise = null;
-        });
-    }
-    return dashboardPromise;
+    if (!dashboard) dashboard = await window.BFDashboardData.loadPool();
+    return dashboard;
   }
 
   async function loadReference({ preserve = false } = {}) {
@@ -765,5 +750,7 @@
 
   ensureStyles();
   scheduleRefresh();
-  loadReference();
+  app.addEventListener("bf-view-hidden", closePopover);
+  if (app.hidden) app.addEventListener("bf-view-shown", () => loadReference(), { once: true });
+  else loadReference();
 })();

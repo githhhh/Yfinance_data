@@ -131,13 +131,15 @@ const waitForServer = async () => {
 };
 (async () => {
   await waitForServer();
-  const executablePath=["/usr/bin/google-chrome","/usr/bin/chromium","/usr/bin/chromium-browser"].find(fs.existsSync);
+  const executablePath=process.env.CHROMIUM_EXECUTABLE || ["/usr/bin/google-chrome","/usr/bin/chromium","/usr/bin/chromium-browser"].find(fs.existsSync);
   const browser=await chromium.launch(executablePath?{executablePath,headless:true,args:["--no-sandbox"]}:{channel:"chrome",headless:true});
   try {
     for(const width of [1680,1360,1024,760,430,390,350,320]){
       const page=await browser.newPage({viewport:{width,height:844}});
       const errors=[];page.on("pageerror",error=>errors.push(String(error)));
-      await page.route("**/data/pool_exit_watch.json",route=>route.fulfill({
+      let watchRequests=0, poolRequests=0;
+      page.on("request",r=>{ if(r.url().endsWith("/data/dashboard.json"))poolRequests++; });
+      await page.route("**/data/pool_exit_watch.json",route=>{watchRequests++;return route.fulfill({
         status:200,contentType:"application/json",
         body:JSON.stringify({available:true,complete:rows,midweek:[row("OLD")],
           dates:{complete:snap,midweek:"2026-10-28"},midweek_fallback:true,
@@ -148,8 +150,10 @@ const waitForServer = async () => {
               {code:"WAIT",state:"AWAITING_POOL_ENTRY",ceiling:100,latest_close:105,vs_ceiling_pct:5,default_visible:true,current_events:[],gap_weeks:1,exit_link_available:true,exit_phase:"PROVISIONAL_OUT",exit_original_ceiling:90},
               {code:"END",state:"TREND_ENDED",default_visible:false,current_events:[]}
             ]}})
-      }));
+      });});
       await page.goto("http://127.0.0.1:8766/pool-exit-watch.html",{waitUntil:"networkidle"});
+      assert(page.url().endsWith("/index.html#exit"));
+      assert.equal(poolRequests,0,"Direct Watch entry must not initialize Pool");
       assert.equal(await page.locator("#rows tr[data-code]").count(),17);
       assert.equal(await page.locator("#confirmed-count").innerText(),"3");
       assert.equal(await page.locator("#reclaimed-count").innerText(),"3");
@@ -259,6 +263,17 @@ const waitForServer = async () => {
       });
       assert(dims.body<=dims.viewport+1,"Watch page-wide overflow at "+width+"px: "+JSON.stringify(dims));
       assert(dims.shellScroll<=dims.shellWidth+1,"Watch table scrolls sideways at "+width+"px: "+JSON.stringify(dims));
+      // Save a real selected row and non-zero nested scroll before leaving.
+      if(await ended.getAttribute("aria-selected")!=="true")await ended.click();
+      assert.equal(await ended.getAttribute("aria-selected"),"true");
+      const exitScroll=await page.locator("#list-shell").evaluate(el=>{el.scrollTop=el.scrollHeight;return el.scrollTop});
+      const outerScroll=await page.evaluate(()=>{window.scrollTo(0,document.documentElement.scrollHeight);return scrollY});
+      if(width<=760){
+        const detail=await page.locator(".watch-detail-row").boundingBox();
+        const dock=await page.locator(".dock-items").boundingBox();
+        assert(detail.y+detail.height<=dock.y+1,"Last expanded Watch detail must scroll clear above Dock");
+      }
+      if(width>760)await page.locator(".dock-handle").hover();
       await page.locator("#view-structure").click();
       assert.equal(await page.locator("#structure-rows tr[data-structure-code]").count(),2);
       assert((await page.locator("#structure-asof").innerText()).includes("2026-11-09 · MIDWEEK · Provisional"));
@@ -274,8 +289,17 @@ const waitForServer = async () => {
       assert.equal(await page.locator("#structure-rows tr[data-structure-code]").count(),1);
       assert.equal(await page.locator('#structure-rows tr[data-structure-code="NEAR"]').count(),1);
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      if(width>760)await page.locator(".dock-handle").hover();
       await page.locator("#view-exit").click();
-      assert((await page.locator("#asof").innerText()).includes("Midweek unavailable/stale"));
+      assert.equal(await page.locator("#rows tr.is-selected").getAttribute("data-code"),"ENDED");
+      assert.equal(await page.locator("#list-shell").evaluate(el=>el.scrollTop),exitScroll);
+      assert.equal(await page.evaluate(()=>scrollY),outerScroll);
+      assert.equal(watchRequests,1,"Dock switching must share one Watch payload");
+      if(width>760)await page.locator(".dock-handle").hover();
+      await page.locator("#view-structure").click();
+      assert.equal(await page.locator("#structure-state").inputValue(),"NEAR_BREAKOUT");
+      assert.equal(await page.locator("#structure-rows tr[data-structure-code]").count(),1);
+      assert((await page.locator("#asof").textContent()).includes("Midweek unavailable/stale"));
       assert.equal(errors.length,0,"Browser errors: "+errors.join(","));
       await page.close();
     }

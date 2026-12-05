@@ -1,7 +1,7 @@
 # Static Breakout Pool Review Dashboard Spec
 
 状态：当前唯一 Dashboard 心流 / 交互规范  
-日期：2026-09-11
+日期：2026-12-05
 
 本文是静态 GitHub Pages Dashboard 的唯一交互规范。旧 Streamlit / AG Grid 时代的 Dashboard 设计文档已经删除；需要追溯设计演进时使用 Git 历史，不在当前文档目录保留重复规范。
 
@@ -17,7 +17,15 @@
 
 ## 2. 产品目标与主心流
 
-Dashboard 是高频 Review 工作台，不是分析报告。用户应沿同一页面连续完成：
+Dashboard 是高频 Review 工作台，不是分析报告。三个一级入口职责独立：
+
+- **Pool**：当前候选池与周中/周末 Review，维持 Stock / Industry、Review Queue、筛选、排序、详情心流。
+- **Exit Watch**：已离池或未观测 Cycle 的事件跟踪，重点查看 Pending Confirmed、Ceiling Reclaimed；继续保留 Complete / Midweek 及合法 fallback。
+- **Structure**：当前不在 Pool 的最新结构观察（非历史 Cycle），保留结构状态筛选、最新日期和资格事实。
+
+统一 `index.html` 容器与一套 Dock；`pool-exit-watch.html` 仅兼容旧链接，支持直达 `#exit` / `#structure`。Pool 为默认入口。Dock 只切换可见视图，不替代各视图的内部心流。
+
+Pool 用户应沿同一视图连续完成：
 
 ```text
 数据状态
@@ -63,6 +71,9 @@ browser opens Pages
 - Python 是 Pool 事实与投影权威层。
 - BF `ceiling_reclaim` 作为独立候选规则展示为 `Ceiling Reclaim`，与 `ceiling` 共用 Ceiling 价格及形成日期的来源语义；仅在候选价与当前 Ceiling 匹配时附加其日期。周中 Carry 沿用既有候选归属与买点比较契约，不将收复日期冒充阻力形成日期，也不新增信号来源或修改交易规则。
 - 浏览器负责展示、筛选、排序、选行、复制和响应式交互。
+- `dashboard_data.js` 统一加载 Pool 与 Watch 两份独立权威 payload，合并同一资源的并发请求并复用成功结果；失败不污染其他资源。RS 继续用现有 provider 与同一 commit 的个股/行业快照，切换不重新请求，手动 Refresh 保持原语义；不新增 Watch RS 展示或交易口径。两份业务 payload 保持自己的权威日期与 fallback，不在浏览器跨快照拼接业务事实；整页刷新重新读取快照。
+- `navigation_runtime.js` 单独管理导航、显隐及滚动位置；Pool 与 Watch 模块分别在首次进入时初始化；两种 Watch 视图共用一次启动和 payload，后续保留 DOM/业务状态。视图不共享筛选或选中状态。切换前关闭临时弹窗，隐藏视图的异步更新不得覆盖已保存的滚动位置。无需跨刷新或跨日期恢复。
+- Watch 业务逻辑与样式分别位于 `watch_runtime.js` 和 `watch.css`，不复制旧页面实现。
 - 不重新引入 Streamlit、AG Grid、服务端状态或第二套交易规则。
 - `dashboard/services/` 属于跨仓库共享契约，不因前端重构随意移动或改名。
 - RS 不进入 Python projection、`dashboard.json`、Pages build 或 Pages deploy 条件。
@@ -249,9 +260,10 @@ Selected Overview 位于结果摘要和表格之间；选行后原地更新。�
 - Selected Overview 在移动端位于 Results 工具栏之前，使选中标的画像紧贴 Status → Selected → Table 的连续 Review 心流；桌面布局顺序不变；
 - RS 表头排序在移动端与桌面共享同一三态语义：首次点击降序、第二次升序、第三次恢复默认顺序；
 - Period / Scope、Quick filters、Status cards 自动换行；
-- 表格允许横向与纵向滚动，但 Code 列保持 sticky，并通过明确的视觉分隔与后续滚动列区分；
-- 横向滚动在表格边界内阻断 scroll chaining / 浏览器侧滑干扰；纵向滚动到表格顶部或底部后必须继续传递给外层页面，不得形成 scroll trap；
-- 筛选、Period、Setup 或 Range 导致表格全量重绘时，应保留已有横向滚动位置；
+- 所有列表禁止横向滚动，保留既有宽度优先的列适配与详情补充；不得以裁切关键信息替代响应式布局。
+- 移动端同一 Dock 紧凑常驻底部（52px 高，适配 safe area）；固定浮层不占据正常内容布局，不压缩列表高度；外层页面与必要的内层滚动末端留白，确保最后一行及展开详情能完整滚动到 Dock 上方。
+- 桌面端复用同一 Dock 图标/文字/选中状态，左侧固定纵向浮层，隐藏时仅留窄触发条；鼠标进入展开、离开短延迟收起，支持键盘及非 Hover 设备点击。允许短暂覆盖，不改变现有 1500px 最大内容宽度或布局位置。
+- 两端切换视图须保留独立筛选、排序、选中、展开及内外层滚动；断点切换不重建视图。Dock 三入口共用图标；Exit Watch 用虚线 Ceiling、跌破后等待确认的低位区间及收复路径，不用离开/下跌箭头。
 - 表头排序、Quality 与 RS 说明必须支持触屏；
 - RS cell 在移动端仍只负责选行，不弹出 cell tooltip；RS 表头信息入口在窄屏以紧凑 bottom-sheet 方式呈现；
 - 不为移动端复制第二套业务逻辑。
@@ -281,6 +293,9 @@ node --check dashboard/app.js
 node --check dashboard/table_enhancements.js
 node --check dashboard/rs_runtime.js
 node --check dashboard/interaction_runtime.js
+node --check dashboard/dashboard_data.js
+node --check dashboard/navigation_runtime.js
+node --check dashboard/watch_runtime.js
 python dashboard/build_static.py --output /tmp/yfinance-dashboard-site
 python security_scan.py --history
 ```
@@ -317,4 +332,4 @@ Dashboard 心流、交互或静态展示行为发生变化时只更新本文。
 
 ### Structure Watch
 
-The Watch page offers a latest-only Structure Watch view independent of the Exit Watch period switch. It consumes `us/bf_structure_watch.csv` and one-row `us/bf_structure_watch_meta.csv`; these files are one deterministic observation snapshot, not a historical Cycle. Validate schema, CSV digest, actual latest Pool date/kind and Pool byte digest before displaying rows. Distinguish AVAILABLE, EMPTY, UNAVAILABLE, STALE, MISSING and INVALID. Do not fall back to an older complete observation. Project current events from authoritative dates by market week, mark provisional Midweek and limited history; use the published pre-breakout threshold including zero. Cross-link same-date/same-kind usable Exit Watch active/provisional rows only. No browser trading or admission rules, no download/SQLite side effects.
+The Dashboard offers a latest-only Structure Watch view independent of the Exit Watch period switch. It consumes `us/bf_structure_watch.csv` and one-row `us/bf_structure_watch_meta.csv`; these files are one deterministic observation snapshot, not a historical Cycle. Validate schema, CSV digest, actual latest Pool date/kind and Pool byte digest before displaying rows. Distinguish AVAILABLE, EMPTY, UNAVAILABLE, STALE, MISSING and INVALID. Do not fall back to an older complete observation. Project current events from authoritative dates by market week, mark provisional Midweek and limited history; use the published pre-breakout threshold including zero. Cross-link same-date/same-kind usable Exit Watch active/provisional rows only. No browser trading or admission rules, no download/SQLite side effects.
