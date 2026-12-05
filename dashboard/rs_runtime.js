@@ -649,7 +649,7 @@
   }
 
   async function ensureDashboard() {
-    if (!dashboard) dashboard = await window.BFDashboardData.loadPool();
+    if (!dashboard) dashboard = await window.BFDashboardData.whenPoolReady();
     return dashboard;
   }
 
@@ -751,10 +751,10 @@
   ensureStyles();
   scheduleRefresh();
   app.addEventListener("bf-view-hidden", closePopover);
-  window.BFDashboardData.initializeOnShow([app], async () => {
-    // Avoid spending an RS API request when the prerequisite Pool failed.
-    // RS-source failures retain the existing explicit Refresh/Retry semantics.
-    await ensureDashboard();
-    await loadReference();
+  // Only a successfully rendered Pool releases the dependent consumers.
+  // RS-source failures retain the existing explicit Refresh/Retry semantics.
+  window.BFDashboardData.whenPoolReady().then(payload => {
+    dashboard = payload;
+    return loadReference();
   });
 })();

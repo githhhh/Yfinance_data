@@ -207,8 +207,10 @@ exitView.querySelectorAll("[data-event-filter]").forEach(function(b){b.addEventL
 // Both Watch views consume the same payload. Their controls and selection
 // remain mounted; navigation never invokes either renderer.
 window.BFDashboardData.initializeOnShow([exitView,structureView], async function(){
- data=await window.BFDashboardData.loadWatch();
- rerender();renderStructure();
+ await window.BFDashboardData.loadWatch(function(payload){
+  data=payload;
+  rerender();renderStructure();
+ });
 },function(){
  data={available:false,complete:[],midweek:[],dates:{}};
  rerender();renderStructure();

@@ -449,6 +449,11 @@ async function ready() {
         poolRequests++;
         if(poolRequests===1) return route.fulfill({status:503,body:"Unavailable"});
         if(poolRequests===2) return route.fulfill({json:{}});
+        if(poolRequests===3) return route.fulfill({json:{...payload,default_period:"WEEKEND",
+          views:{...payload.views,weekend:{...payload.views.weekend,rows:[null]}}}});
+        // Passes shallow/row shape checks but fails the first real render.
+        if(poolRequests===4) return route.fulfill({json:{...payload,
+          meta:{...payload.meta,warnings:"invalid warnings"}}});
         return route.fulfill({json:payload});
       });
       await page.route("**/data/pool_exit_watch.json", route => {
@@ -506,21 +511,71 @@ async function ready() {
       await page.setViewportSize({width:844,height:390});
       await assertDock();
       await clickDock("structure");
+      await Promise.all([page.waitForResponse(r=>r.url().endsWith("/data/dashboard.json")),clickDock("pool")]);
+      await page.waitForFunction(()=>document.querySelector(".error-card")?.textContent.includes("incomplete"));
+      assert.equal(poolRequests,3,"Null rows must fail closed");
+      assert.equal(rsRequests,0);
+      await clickDock("exit");
+      await clickDock("pool");
+      await page.waitForFunction(()=>document.querySelector(".error-card")?.textContent.includes("map"));
+      assert.equal(poolRequests,4,"An otherwise parseable payload can fail first render");
+      assert.equal(rsRequests,0,"Render failure must not release the RS consumer");
+      await clickDock("structure");
       await clickDock("pool");
       await page.locator(".review-section").waitFor();
       await page.waitForFunction(()=>window.BFIndustryRS.status()==="ready");
-      assert.equal(poolRequests,3,"Pool HTTP and malformed payloads must be retryable and deduplicated");
+      assert.equal(poolRequests,5,"Pool HTTP, malformed payload and render failures must be retryable and deduplicated");
       assert.equal(rsRequests,1,"RS initializes once after Pool recovers");
       await assertDock();
       await clickDock("exit");
       assert.equal(await page.locator("#period").inputValue(),"midweek");
       await clickDock("structure");
       await clickDock("pool");
-      assert.equal(poolRequests,3);
+      assert.equal(poolRequests,5);
       assert.equal(watchRequests,2,"Successful Watch recovery is reused by both views");
       assert.equal(rsRequests,1);
+
+      // Stock: select in landscape, rotate with Pool hidden, return to the
+      // identical row and newly generated mobile details (and vice versa).
+      const stock = page.locator(".review-table tbody tr[data-code]").first();
+      const stockCode = await stock.getAttribute("data-code");
+      await stock.click();
+      assert.equal(await stock.getAttribute("aria-expanded"),"false");
+      assert.equal(await page.locator(".selected-strip").isVisible(),true);
+      await clickDock("exit");
       await page.setViewportSize({width:390,height:844});
       await assertDock();
+      await clickDock("pool");
+      assert.equal(await page.locator(".review-table tr.selected").getAttribute("data-code"),stockCode);
+      assert.equal(await page.locator(".review-table tr.selected").getAttribute("aria-expanded"),"true");
+      assert.equal(await page.locator(".mobile-detail-row").isVisible(),true);
+      await clickDock("structure");
+      await page.setViewportSize({width:844,height:390});
+      await clickDock("pool");
+      assert.equal(await page.locator(".review-table tr.selected").getAttribute("data-code"),stockCode);
+      assert.equal(await page.locator(".mobile-detail-row").count(),0);
+      assert.equal(await page.locator(".selected-strip").isVisible(),true);
+
+      // Industry independently follows the same breakpoint/visibility lifecycle.
+      await page.locator('[data-action="toggle-view"]').click();
+      await page.locator(".industry-group-toggle").first().click();
+      const industry = page.locator(".industry-stock-table tbody tr[data-code]:visible").first();
+      const industryCode = await industry.getAttribute("data-code");
+      await industry.click();
+      await clickDock("structure");
+      await page.setViewportSize({width:390,height:844});
+      await clickDock("pool");
+      assert.equal(await page.locator(".industry-stock-table tr.selected").getAttribute("data-code"),industryCode);
+      assert.equal(await page.locator(".industry-detail-row").isVisible(),true);
+      assert.equal(await page.locator(".industry-group-toggle").first().getAttribute("aria-expanded"),"true");
+      // Resize while Pool is visible as well; do not fetch or recreate a view.
+      await page.setViewportSize({width:844,height:390});
+      await page.waitForFunction(()=>!document.querySelector(".industry-detail-row"));
+      assert.equal(await page.locator(".industry-stock-table tr.selected").getAttribute("data-code"),industryCode);
+      assert.equal(await page.locator(".selected-strip").isVisible(),true);
+      assert.equal(poolRequests,5);
+      assert.equal(watchRequests,2);
+      assert.equal(rsRequests,1);
       assert.deepEqual(errors,[]);
       await page.close();
 

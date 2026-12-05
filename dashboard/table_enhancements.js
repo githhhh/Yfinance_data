@@ -651,8 +651,8 @@
   const observer = new MutationObserver(scheduleEnhance);
   observer.observe(app, { childList: true, subtree: true });
 
-  window.BFDashboardData.initializeOnShow([app], async () => {
-    dashboardData = await window.BFDashboardData.loadPool();
+  window.BFDashboardData.whenPoolReady().then(payload => {
+    dashboardData = payload;
     scheduleEnhance();
   });
 })();

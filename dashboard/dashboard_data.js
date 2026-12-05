@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const requests = new Map();
-  function load(path, validate) {
+  function load(path, validate, prepare) {
     if (!requests.has(path)) {
       const request = fetch(path, { cache: "no-store" })
         .then(response => {
@@ -10,6 +10,9 @@
         })
         .then(payload => {
           if (!validate(payload)) throw new Error("Dashboard payload is incomplete");
+          // Initial rendering is part of accepting a snapshot. If it fails,
+          // reject and evict the same request before any dependent sees it.
+          prepare(payload);
           return payload;
         })
         .catch(error => {
@@ -39,16 +42,25 @@
     if (panels.some(panel => !panel.hidden)) attempt();
   }
   const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
+  const isRows = value => Array.isArray(value) && value.every(isRecord);
+  let resolvePoolReady;
+  const poolReady = new Promise(resolve => { resolvePoolReady = resolve; });
   window.BFDashboardData = Object.freeze({
-    loadPool: () => load("./data/dashboard.json", payload =>
-      isRecord(payload?.meta) && Array.isArray(payload.views?.weekend?.rows)
-        && Array.isArray(payload.views?.midweek?.rows)
-        && isRecord(payload.ui?.flow_meta) && isRecord(payload.ui?.status_meta)
-        && Array.isArray(payload.ui?.setup_options)),
-    loadWatch: () => load("./data/pool_exit_watch.json", payload =>
+    loadPool: async prepare => {
+      const payload = await load("./data/dashboard.json", payload =>
+        isRecord(payload?.meta) && isRows(payload.views?.weekend?.rows)
+          && isRows(payload.views?.midweek?.rows)
+          && isRecord(payload.ui?.flow_meta) && isRecord(payload.ui?.status_meta)
+          && Array.isArray(payload.ui?.setup_options), prepare);
+      resolvePoolReady(payload);
+      return payload;
+    },
+    // Secondary consumers cannot latch a payload until Pool has rendered it.
+    whenPoolReady: () => poolReady,
+    loadWatch: prepare => load("./data/pool_exit_watch.json", payload =>
       typeof payload?.available === "boolean" && isRecord(payload.dates)
-        && Array.isArray(payload.complete) && Array.isArray(payload.midweek)
-        && (payload.structure == null || Array.isArray(payload.structure.rows))),
+        && isRows(payload.complete) && isRows(payload.midweek)
+        && (payload.structure == null || isRows(payload.structure.rows)), prepare),
     initializeOnShow,
   });
 })();
