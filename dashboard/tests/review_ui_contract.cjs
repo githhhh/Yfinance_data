@@ -16,7 +16,7 @@ const fixture = {
   ui: { status_meta: {} },
 };
 const script = fs.readFileSync("dashboard/app.js", "utf8");
-const marker = '  if (app.hidden) app.addEventListener("bf-view-shown", boot, { once: true });\n  else boot();\n})();';
+const marker = '  window.BFDashboardData.initializeOnShow([app], boot, showBootError);\n})();';
 assert(script.includes(marker));
 const hooked = script.replace(marker, `
   data = __fixture;

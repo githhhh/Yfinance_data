@@ -10,8 +10,7 @@
   const positions = new Map();
   let current = null;
   let hideTimer = null;
-  const desktop = matchMedia("(width > 760px)");
-  const hover = matchMedia("(hover: hover) and (pointer: fine)");
+  const desktop = matchMedia("(width > 760px) and (hover: hover) and (pointer: fine)");
 
   function route() {
     const key = location.hash.slice(1);
@@ -87,6 +86,7 @@
   }
 
   function scheduleHide() {
+    if (!desktop.matches) return;
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
       if (!dock.matches(":hover") && !dock.contains(document.activeElement)) setOpen(false);
@@ -99,14 +99,14 @@
 
   handle.addEventListener("click", event => {
     if (!desktop.matches) return;
-    if (hover.matches && event.detail > 0) setOpen(true);
+    if (event.detail > 0) setOpen(true);
     else setOpen(!dock.classList.contains("is-open"));
   });
   dock.addEventListener("pointerenter", () => {
-    if (desktop.matches && hover.matches) setOpen(true);
+    if (desktop.matches) setOpen(true);
   });
   dock.addEventListener("pointerleave", () => {
-    if (desktop.matches && hover.matches) {
+    if (desktop.matches) {
       // Mouse activation should not pin the dock open through button focus.
       if (dock.contains(document.activeElement) && !document.activeElement.matches(":focus-visible")) {
         document.activeElement.blur();
@@ -126,7 +126,6 @@
   });
   buttons.forEach(button => button.addEventListener("click", () => {
     activate(button.dataset.dockView);
-    if (desktop.matches && !hover.matches) setOpen(false);
   }));
   document.addEventListener("click", event => {
     const link = event.target.closest("[data-dashboard-link]");

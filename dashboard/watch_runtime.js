@@ -206,21 +206,11 @@ $("clear").addEventListener("click",function(){eventFilter=null;rerender()});
 exitView.querySelectorAll("[data-event-filter]").forEach(function(b){b.addEventListener("click",function(){eventFilter=eventFilter===b.dataset.eventFilter?null:b.dataset.eventFilter;rerender()})});
 // Both Watch views consume the same payload. Their controls and selection
 // remain mounted; navigation never invokes either renderer.
-let initialized = false;
-async function initialize() {
- if(initialized)return;
- initialized=true;
- try {
-  data=await window.BFDashboardData.loadWatch();
-  rerender();renderStructure();
- } catch {
-  data={available:false,complete:[],midweek:[],dates:{}};
-  rerender();renderStructure();
- }
-}
-for(const id of ["exit-view","structure-view"]){
- const panel=$(id);
- panel.addEventListener("bf-view-shown",initialize);
- if(!panel.hidden)initialize();
-}
+window.BFDashboardData.initializeOnShow([exitView,structureView], async function(){
+ data=await window.BFDashboardData.loadWatch();
+ rerender();renderStructure();
+},function(){
+ data={available:false,complete:[],midweek:[],dates:{}};
+ rerender();renderStructure();
+});
 })();

@@ -1490,20 +1490,18 @@
   }
 
   async function boot() {
-    try {
-      data = await window.BFDashboardData.loadPool();
-      if (!data?.views?.weekend?.rows) throw new Error("Dashboard payload is incomplete");
-      state = initialState();
-      render();
-    } catch (error) {
-      app.innerHTML = `<section class="error-card"><div class="boot-mark"></div><div><strong>Dashboard data unavailable</strong><span>${esc(error?.message || error)}</span></div></section>`;
-    }
+    data = await window.BFDashboardData.loadPool();
+    state = initialState();
+    render();
+  }
+
+  function showBootError(error) {
+    app.innerHTML = `<section class="error-card"><div class="boot-mark"></div><div><strong>Dashboard data unavailable</strong><span>${esc(error?.message || error)}</span></div></section>`;
   }
 
   app.addEventListener("bf-rs-updated", refreshIndustryReference);
   app.addEventListener("bf-view-shown", () => {
     if (industryRefreshPending) refreshIndustryReference();
   });
-  if (app.hidden) app.addEventListener("bf-view-shown", boot, { once: true });
-  else boot();
+  window.BFDashboardData.initializeOnShow([app], boot, showBootError);
 })();

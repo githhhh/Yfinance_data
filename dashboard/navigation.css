@@ -49,7 +49,8 @@
   stroke-linejoin: round;
 }
 .dock-handle { display: none; }
-@media (width <= 760px) {
+/* Dock layout follows input capability, separately from content breakpoints. */
+@media not all and (width > 760px) and (hover: hover) and (pointer: fine) {
   :root {
     scroll-padding-bottom: var(--dock-clearance);
   }
@@ -69,7 +70,7 @@
     scroll-padding-bottom: var(--dock-clearance);
   }
 }
-@media (width > 760px) {
+@media (width > 760px) and (hover: hover) and (pointer: fine) {
   .dashboard-dock {
     left: env(safe-area-inset-left, 0px);
     top: 50%;

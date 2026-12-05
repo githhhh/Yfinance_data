@@ -651,14 +651,8 @@
   const observer = new MutationObserver(scheduleEnhance);
   observer.observe(app, { childList: true, subtree: true });
 
-  function loadRanges() {
-    window.BFDashboardData.loadPool()
-      .then((payload) => {
-        dashboardData = payload;
-        scheduleEnhance();
-      })
-      .catch(() => { dashboardData = null; });
-  }
-  if (app.hidden) app.addEventListener("bf-view-shown", loadRanges, { once: true });
-  else loadRanges();
+  window.BFDashboardData.initializeOnShow([app], async () => {
+    dashboardData = await window.BFDashboardData.loadPool();
+    scheduleEnhance();
+  });
 })();

@@ -751,6 +751,10 @@
   ensureStyles();
   scheduleRefresh();
   app.addEventListener("bf-view-hidden", closePopover);
-  if (app.hidden) app.addEventListener("bf-view-shown", () => loadReference(), { once: true });
-  else loadReference();
+  window.BFDashboardData.initializeOnShow([app], async () => {
+    // Avoid spending an RS API request when the prerequisite Pool failed.
+    // RS-source failures retain the existing explicit Refresh/Retry semantics.
+    await ensureDashboard();
+    await loadReference();
+  });
 })();

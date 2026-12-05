@@ -438,6 +438,108 @@ async function ready() {
       await page.close();
     }
 
+    // Recover transport/invalid-payload failures without discarding another
+    // view's state. Touch landscape keeps the same persistent bottom Dock.
+    {
+      const page = await browser.newPage({viewport:{width:390,height:844}, hasTouch:true, isMobile:true});
+      const errors = [];
+      page.on("pageerror", error => errors.push(String(error)));
+      let poolRequests=0, watchRequests=0, rsRequests=0;
+      await page.route("**/data/dashboard.json", route => {
+        poolRequests++;
+        if(poolRequests===1) return route.fulfill({status:503,body:"Unavailable"});
+        if(poolRequests===2) return route.fulfill({json:{}});
+        return route.fulfill({json:payload});
+      });
+      await page.route("**/data/pool_exit_watch.json", route => {
+        watchRequests++;
+        if(watchRequests===1) return route.fulfill({status:200,body:"invalid JSON"});
+        return route.fulfill({json:{
+          available:true, dates:{complete:"2026-10-09"}, complete:[{
+            code:"RECOVERED",snapshot_date:"2026-10-09",phase:"RETURNED",
+            current_in_pool:true,original_ceiling:100,latest_close:101,events:[]
+          }], midweek:[], midweek_fallback:true,
+          structure:{status:"EMPTY",rows:[]}
+        }});
+      });
+      await page.route("**/repos/Fred6725/rs-log/commits?**", route => {
+        rsRequests++;
+        return route.fulfill({json:[{sha:"recovered",commit:{committer:{date:"2026-10-15T00:00:00Z"}}}]});
+      });
+      await page.route("**/rs-log/recovered/output/rs_stocks.csv", route => route.fulfill({
+        body:"Ticker,Percentile,1M_RS_Percentile,3M_RS_Percentile,6M_RS_Percentile,Industry\n"+
+          payload.views.midweek.rows.map(r=>r.code+",95,90,85,80,Software").join("\n")
+      }));
+      await page.route("**/rs-log/recovered/output/rs_industries.csv", route => route.fulfill({
+        body:'Industry,Percentile,Tickers\nSoftware,95,"'+payload.views.midweek.rows.map(r=>r.code).join(",")+'"'
+      }));
+      const clickDock = key => page.locator("#view-"+key).click();
+      const assertDock = async () => {
+        const dims = await page.evaluate(() => {
+          const dock = document.querySelector(".dock-items");
+          const box = dock.getBoundingClientRect();
+          return {visible:getComputedStyle(dock).visibility==="visible", inert:dock.inert,
+            height:box.height, bottom:innerHeight-box.bottom,
+            handle:getComputedStyle(document.querySelector(".dock-handle")).display,
+            scrollWidth:document.documentElement.scrollWidth,width:innerWidth,
+            padding:parseFloat(getComputedStyle(document.querySelector("[data-dashboard-view]:not([hidden])")).paddingBottom)};
+        });
+        assert(dims.visible && !dims.inert && dims.handle==="none", JSON.stringify(dims));
+        assert(dims.height<=53 && dims.bottom>=0 && dims.bottom<=20, JSON.stringify(dims));
+        assert(dims.padding>=dims.height+dims.bottom && dims.scrollWidth<=dims.width+1, JSON.stringify(dims));
+      };
+      await page.goto("http://127.0.0.1:8765/");
+      await page.locator(".error-card").waitFor();
+      assert.equal(rsRequests,0,"No RS request on failed Pool prerequisite");
+      await assertDock();
+      await clickDock("exit");
+      await page.waitForFunction(()=>document.querySelector("#asof").textContent.includes("unavailable"));
+      assert.equal(watchRequests,1);
+      await Promise.all([page.waitForResponse(r=>r.url().endsWith("/pool_exit_watch.json")),clickDock("structure")]);
+      await page.waitForFunction(()=>document.querySelector("#structure-asof").textContent.includes("EMPTY"));
+      assert.equal(await page.locator('#rows tr[data-code="RECOVERED"]').count(),1);
+      await clickDock("pool");
+      await page.waitForFunction(()=>document.querySelector(".error-card")?.textContent.includes("incomplete"));
+      assert.equal(rsRequests,0);
+      await clickDock("exit");
+      await page.locator("#period").selectOption("midweek");
+      await page.setViewportSize({width:844,height:390});
+      await assertDock();
+      await clickDock("structure");
+      await clickDock("pool");
+      await page.locator(".review-section").waitFor();
+      await page.waitForFunction(()=>window.BFIndustryRS.status()==="ready");
+      assert.equal(poolRequests,3,"Pool HTTP and malformed payloads must be retryable and deduplicated");
+      assert.equal(rsRequests,1,"RS initializes once after Pool recovers");
+      await assertDock();
+      await clickDock("exit");
+      assert.equal(await page.locator("#period").inputValue(),"midweek");
+      await clickDock("structure");
+      await clickDock("pool");
+      assert.equal(poolRequests,3);
+      assert.equal(watchRequests,2,"Successful Watch recovery is reused by both views");
+      assert.equal(rsRequests,1);
+      await page.setViewportSize({width:390,height:844});
+      await assertDock();
+      assert.deepEqual(errors,[]);
+      await page.close();
+
+      // A valid unavailable snapshot is a successful fetch, not a network error.
+      const unavailable = await browser.newPage({viewport:{width:844,height:390},hasTouch:true,isMobile:true});
+      let unavailableRequests=0;
+      await unavailable.route("**/data/pool_exit_watch.json", route => {
+        unavailableRequests++;
+        return route.fulfill({json:{available:false,dates:{},complete:[],midweek:[],
+          structure:{status:"MISSING",rows:[]}}});
+      });
+      await unavailable.goto("http://127.0.0.1:8765/#structure");
+      await unavailable.waitForFunction(()=>document.querySelector("#structure-asof").textContent.includes("MISSING"));
+      await unavailable.locator("#view-exit").click();
+      await unavailable.locator("#view-structure").click();
+      assert.equal(unavailableRequests,1);
+      await unavailable.close();
+    }
+
     // Mobile: a slow RS request may finish while Pool is hidden. Long lists
     // must restore selection and scroll, with their last expanded detail
     // scrollable above the floating dock.
