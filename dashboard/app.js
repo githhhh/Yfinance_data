@@ -1044,7 +1044,7 @@
         <div><span>To 52W High</span><strong>${fmt(facts.dist_to_52w_high_pct, "pct1")}</strong></div>
         <div class="mobile-detail-base"><span>Base</span><strong>${baseValue}</strong>${baseContext ? `<small>${esc(baseContext)}</small>` : ""}</div>
         <div class="mobile-detail-pullback"><span>Pullback</span><strong>${pullbackValue}</strong>${pullbackContext ? `<small>${esc(pullbackContext)}</small>` : ""}</div>
-        <div class="mobile-detail-wide mobile-detail-rs"><span>RS Reference</span><strong data-mobile-rs-reference>—</strong></div>
+        <div class="mobile-detail-wide mobile-detail-rs"><span>RS Reference</span><strong data-mobile-rs-reference="${esc(row.code)}">—</strong></div>
       </div>
     </div>`;
   }

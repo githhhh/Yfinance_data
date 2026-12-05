@@ -473,7 +473,9 @@ async function ready() {
       });
       await page.route("**/rs-log/recovered/output/rs_stocks.csv", route => route.fulfill({
         body:"Ticker,Percentile,1M_RS_Percentile,3M_RS_Percentile,6M_RS_Percentile,Industry\n"+
-          payload.views.midweek.rows.map(r=>r.code+",95,90,85,80,Software").join("\n")
+          payload.views.midweek.rows.filter(r=>r.code!=="BELOWOUT").map(r=>
+            r.code+(r.code==="AWEEK"?",91,90,89,88":r.code==="BONLY"?",98,97,96,95":",95,90,85,80")+",Software"
+          ).join("\n")
       }));
       await page.route("**/rs-log/recovered/output/rs_industries.csv", route => route.fulfill({
         body:'Industry,Percentile,Tickers\nSoftware,95,"'+payload.views.midweek.rows.map(r=>r.code).join(",")+'"'
@@ -573,6 +575,48 @@ async function ready() {
       await page.waitForFunction(()=>!document.querySelector(".industry-detail-row"));
       assert.equal(await page.locator(".industry-stock-table tr.selected").getAttribute("data-code"),industryCode);
       assert.equal(await page.locator(".selected-strip").isVisible(),true);
+
+      // Both retained mobile detail rows must resolve their own ticker, even
+      // when the other pane is hidden, not the shared overview's selection.
+      await page.setViewportSize({width:390,height:844});
+      await page.locator('[data-action="toggle-view"]').click();
+      const selectCode = async (selector, code) => {
+        const row = page.locator(selector + ' tr[data-code="' + code + '"]');
+        if (!(await row.getAttribute("class") || "").split(" ").includes("selected")) await row.click();
+      };
+      const stockRef = ".mobile-detail-row [data-mobile-rs-reference]";
+      const industryRef = ".industry-detail-row [data-mobile-rs-reference]";
+      const overviewRef = ".selected-strip .selected-rs .selected-value";
+      const assertRS = async (selector, expected) => {
+        await page.waitForFunction(({selector,expected}) =>
+          document.querySelector(selector)?.textContent.trim() === expected, {selector,expected});
+      };
+      const aRS = "91 1M 90 · 3M 89 · 6M 88";
+      const bRS = "98 1M 97 · 3M 96 · 6M 95";
+      await selectCode(".review-table", "AWEEK");
+      await assertRS(stockRef, aRS);
+      await page.locator('[data-action="toggle-view"]').click();
+      await selectCode(".industry-stock-table", "BONLY");
+      await assertRS(industryRef, bRS);
+      await assertRS(stockRef, aRS);
+      await assertRS(overviewRef, bRS);
+      await page.locator('[data-action="toggle-view"]').click();
+      await assertRS(stockRef, aRS);
+      await assertRS(industryRef, bRS);
+      await assertRS(overviewRef, aRS);
+      await clickDock("exit");
+      await clickDock("pool");
+      await assertRS(stockRef, aRS);
+      await page.locator('[data-action="toggle-view"]').click();
+      await assertRS(industryRef, bRS);
+      // Missing RS must not inherit the other pane's rating.
+      await selectCode(".industry-stock-table", "BELOWOUT");
+      await assertRS(industryRef, "N/A");
+      await assertRS(stockRef, aRS);
+      await assertRS(overviewRef, "N/A");
+      await page.locator('.industry-stock-table tr[data-code="BELOWOUT"]').click();
+      assert.equal(await page.locator(".industry-detail-row").count(),0);
+      await assertRS(stockRef, aRS);
       assert.equal(poolRequests,5);
       assert.equal(watchRequests,2);
       assert.equal(rsRequests,1);
