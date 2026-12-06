@@ -514,7 +514,7 @@ async function ready() {
       await page.waitForFunction(()=>document.querySelector(".error-card")?.textContent.includes("incomplete"));
       assert.equal(rsRequests,0);
       await clickDock("exit");
-      assert(await page.locator('#period option[value="midweek"]').isEnabled());
+      assert.equal(await page.locator('#period option[value="midweek"]').evaluate(option=>option.disabled),false);
       await page.locator("#period").selectOption("midweek");
       assert.equal(await page.locator("#asof").textContent(),"2026-10-14 · MIDWEEK");
       assert.equal(await page.locator('#rows tr[data-code="MID"]').count(),1);

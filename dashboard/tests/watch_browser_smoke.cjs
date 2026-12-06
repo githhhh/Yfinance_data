@@ -243,7 +243,7 @@ const waitForServer = async () => {
       await page.locator("#list-shell").focus();
       await page.keyboard.press("ArrowDown");
       assert.equal(await page.locator("#rows tr.is-selected").count(),1,"ArrowDown selects a visible ticker");
-      assert(await page.locator('#period option[value="midweek"]').isDisabled(),
+      assert.equal(await page.locator('#period option[value="midweek"]').evaluate(option=>option.disabled),true,
         "Stale Midweek cannot be selected");
       assert.equal(await page.locator("#period").inputValue(),"complete");
       assert((await page.locator("#asof").innerText()).includes("COMPLETE · Midweek unavailable/stale"),
