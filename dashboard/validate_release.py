@@ -31,7 +31,7 @@ def validate_release(root: Path, site: Path) -> None:
         raise ValueError("Pages Complete Pool/Watch version or identity mismatch")
     if meta["midweek_available"]:
         midweek = pool_version(root, "us/breakout_follow_pool_midweek.csv")
-        if meta["midweek_baseline_available"] and complete != midweek:
+        if complete != midweek:
             raise ValueError("Pages Midweek Pool uses a different BF generation")
         if meta["review_comparison_basis"] == "MIDWEEK":
             previous, verified = load_previous_midweek(root, date.fromisoformat(meta["midweek_snapshot_date"]),

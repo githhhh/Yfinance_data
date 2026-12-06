@@ -427,7 +427,7 @@ def build_dashboard_payload(
             and Path(complete_path).resolve() ==
             (PROJECT_ROOT / "us" / "breakout_follow_pool.csv").resolve()
         )
-        if published_input and analysis.midweek_baseline_available and (PROJECT_ROOT / ".git").exists():
+        if published_input and (PROJECT_ROOT / ".git").exists():
             from pool_exit_watch_store import pool_version
             if pool_version(PROJECT_ROOT, "us/breakout_follow_pool.csv") != pool_version(
                     PROJECT_ROOT, "us/breakout_follow_pool_midweek.csv"):

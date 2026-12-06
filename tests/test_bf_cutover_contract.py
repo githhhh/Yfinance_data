@@ -108,6 +108,9 @@ def test_pages_checks_active_payload_not_unused_old_midweek(archive):
     meta.update(midweek_available=True, midweek_baseline_available=True)
     with pytest.raises(ValueError, match="different BF generation"):
         validate()
+    meta["midweek_baseline_available"] = False
+    with pytest.raises(ValueError, match="different BF generation"):
+        validate()
     meta["midweek_available"] = False
     payload["structure"] = {"meta": {"snapshot_kind": "complete", "bf_version": "0.0.2"},
                             "status": "AVAILABLE"}
