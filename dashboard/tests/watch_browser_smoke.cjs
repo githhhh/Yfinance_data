@@ -243,9 +243,11 @@ const waitForServer = async () => {
       await page.locator("#list-shell").focus();
       await page.keyboard.press("ArrowDown");
       assert.equal(await page.locator("#rows tr.is-selected").count(),1,"ArrowDown selects a visible ticker");
-      await page.locator("#period").selectOption("midweek");
-      assert((await page.locator("#asof").innerText()).includes("Midweek unavailable/stale"),
-        "Stale Midweek is marked as Complete fallback");
+      assert(await page.locator('#period option[value="midweek"]').isDisabled(),
+        "Stale Midweek cannot be selected");
+      assert.equal(await page.locator("#period").inputValue(),"complete");
+      assert((await page.locator("#asof").innerText()).includes("COMPLETE · Midweek unavailable/stale"),
+        "The selected period and displayed snapshot are both Complete");
       assert.equal(await page.locator("#rows tr[data-code]").count(),17);
       assert.equal(await page.locator('#rows tr[data-code="OLD"]').count(),0);
       const visibleColumns=await page.locator("#list-shell .watch-table thead th").evaluateAll(nodes=>nodes.filter(n=>getComputedStyle(n).display!=="none").length);

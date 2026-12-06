@@ -607,7 +607,7 @@
     const trackedCount = isMidweek ? rows.filter((row)=>bool(row.review_a_active)||bool(row.review_b_active)).length : signalCount;
     const nearCount = rows.filter(isNearBreakout).length;
     const inPool = isMidweek ? rows.filter((row) => row.review_membership !== "OUT").length : rows.length;
-    const trackedOut = isMidweek ? rows.filter((row) => row.review_membership === "OUT").length : 0;
+    const trackedOut = isMidweek ? ` · <b>${rows.filter((row) => row.review_membership === "OUT").length}</b> Tracked OUT` : "";
     const fresh = freshness(snapshot);
     const badge = `<span class="data-badge ${fresh.status.toLowerCase()}">Data ${esc(fresh.label)}</span>`;
     const comparison = data.meta.review_comparison_basis;
@@ -623,7 +623,7 @@
       <header class="dashboard-header">
         <div>
           <div class="dashboard-title-row"><div class="dashboard-title">Breakout Pool</div>${badge}</div>
-          <div class="dashboard-snapshot">${snapshotText} · <b>${inPool}</b> Pool · <b>${trackedOut}</b> Tracked OUT · <b>${signalCount}</b> Current Signals · <b>${trackedCount}</b> Tracked Stocks · <b>${nearCount}</b> Near Breakout</div>
+          <div class="dashboard-snapshot">${snapshotText} · <b>${inPool}</b> Pool${trackedOut} · <b>${signalCount}</b> Current Signals · <b>${trackedCount}</b> Tracked Stocks · <b>${nearCount}</b> Near Breakout</div>
         </div>
       </header>`;
   }

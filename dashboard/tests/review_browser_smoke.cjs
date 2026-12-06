@@ -435,6 +435,11 @@ async function ready() {
       assert.equal(await page.locator("#view-pool").getAttribute("aria-pressed"), "true");
       assert.equal(await page.locator("#exit-view").isVisible(), false);
       assert.equal(await page.locator("#structure-view").isVisible(), false);
+      assert((await page.locator(".dashboard-snapshot").innerText()).includes("4 Tracked OUT"),
+        "Midweek still reports tracked OUT rows");
+      await page.locator('[data-action="period"][data-value="WEEKEND"]').click();
+      assert(!(await page.locator(".dashboard-snapshot").innerText()).includes("Tracked OUT"),
+        "Weekend must not show a misleading zero for the Midweek-only statistic");
       await page.close();
     }
 
@@ -460,11 +465,11 @@ async function ready() {
         watchRequests++;
         if(watchRequests===1) return route.fulfill({status:200,body:"invalid JSON"});
         return route.fulfill({json:{
-          available:true, dates:{complete:"2026-10-09"}, complete:[{
+          available:true, dates:{complete:"2026-10-09",midweek:"2026-10-14"}, complete:[{
             code:"RECOVERED",snapshot_date:"2026-10-09",phase:"RETURNED",
             current_in_pool:true,original_ceiling:100,latest_close:101,events:[]
-          }], midweek:[], midweek_fallback:true,
-          structure:{status:"EMPTY",rows:[]}
+          }], midweek:[{code:"MID",snapshot_date:"2026-10-14",phase:"PROVISIONAL_OUT",events:[]}],
+          midweek_fallback:false, structure:{status:"EMPTY",rows:[]}
         }});
       });
       await page.route("**/repos/Fred6725/rs-log/commits?**", route => {
@@ -509,7 +514,11 @@ async function ready() {
       await page.waitForFunction(()=>document.querySelector(".error-card")?.textContent.includes("incomplete"));
       assert.equal(rsRequests,0);
       await clickDock("exit");
+      assert(await page.locator('#period option[value="midweek"]').isEnabled());
       await page.locator("#period").selectOption("midweek");
+      assert.equal(await page.locator("#asof").textContent(),"2026-10-14 · MIDWEEK");
+      assert.equal(await page.locator('#rows tr[data-code="MID"]').count(),1);
+      assert.equal(await page.locator('#rows tr[data-code="RECOVERED"]').count(),0);
       await page.setViewportSize({width:844,height:390});
       await assertDock();
       await clickDock("structure");
