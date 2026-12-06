@@ -11,7 +11,6 @@ if str(ROOT) not in sys.path:
 
 from pool_exit_watch_store import (
     pool_version, published_watch_record, validate_published_cutover,
-    WATCH_COMPLETE, WATCH_MIDWEEK,
 )
 from dashboard.services.bf_observation import load_previous_midweek
 from datetime import date
@@ -38,16 +37,21 @@ def validate_release(root: Path, site: Path) -> None:
                                                      with_history_status=True)
             if not verified or previous is None or str(previous["snapshot_date"].iloc[0]) != meta["review_comparison_date"]:
                 raise ValueError("Pages Review comparison baseline is not verified")
-        if not watch["midweek_fallback"]:
-            if (watch["dates"].get("midweek") != meta["midweek_snapshot_date"]
-                    or pool_version(root, WATCH_MIDWEEK) != midweek):
-                raise ValueError("Pages Midweek Watch/Pool version mismatch")
+    # Watch has its own selectable Period; Pool availability cannot exempt it.
+    if not watch["midweek_fallback"]:
+        midweek_pair = published_watch_record(root, ref="HEAD", midweek=True)
+        if (midweek_pair["bf_version"] != complete
+                or watch["dates"].get("midweek") != midweek_pair["source"]
+                or (meta["midweek_available"] and midweek_pair["source"] != meta["midweek_snapshot_date"])
+                or {r["code"] for r in watch["midweek"]} != {r["code"] for r in midweek_pair["rows"]}):
+            raise ValueError("Pages Midweek Watch/Pool version or identity mismatch")
     structure = watch["structure"]
     if structure["meta"] is not None and structure["status"] != "STALE":
         item = structure["meta"]
         version = pool_version(root, "us/breakout_follow_pool.csv" if item["snapshot_kind"] == "complete"
                                else "us/breakout_follow_pool_midweek.csv")
-        if item["bf_version"] != version:
+        if (item["bf_version"] != version or
+                (structure["status"] in ("AVAILABLE", "EMPTY") and version != complete)):
             raise ValueError("Pages Structure/Pool BF version mismatch")
 
 
