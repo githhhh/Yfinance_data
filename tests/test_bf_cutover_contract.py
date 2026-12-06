@@ -83,3 +83,33 @@ def test_real_exit_and_missing_proof(archive):
     rows[0]["original_ceiling"] = 100
     publish(root, "2026-12-04", "0.0.3", ["B"], rows, proof(ref, ["A", "B"]))
     store.validate_published_cutover(root)
+
+
+def test_pages_checks_active_payload_not_unused_old_midweek(archive):
+    import json
+    from dashboard.validate_release import validate_release
+    root, ref = archive
+    # Old history is legal when not used by the production build.
+    pd.DataFrame({"code": ["OLD"], "snapshot_date": "2026-11-25"}).to_csv(
+        root / "us/breakout_follow_pool_midweek.csv", index=False)
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "old midweek\n\nWatch-BF-Version: 0.0.2")
+    publish(root, "2026-12-04", "0.0.3", ["B"], [], proof(ref, ["B"]))
+    site = root / "_site"
+    (site / "data").mkdir(parents=True)
+    meta = dict(complete_snapshot_date="2026-12-04", midweek_available=False)
+    payload = dict(available=True, dates={"complete": "2026-12-04"}, complete=[],
+                   midweek_fallback=True, structure={"meta": None, "status": "MISSING"})
+    def validate():
+        (site / "data/dashboard.json").write_text(json.dumps({"meta": meta}))
+        (site / "data/pool_exit_watch.json").write_text(json.dumps(payload))
+        validate_release(root, site)
+    validate()
+    meta.update(midweek_available=True, midweek_baseline_available=True)
+    with pytest.raises(ValueError, match="different BF generation"):
+        validate()
+    meta["midweek_available"] = False
+    payload["structure"] = {"meta": {"snapshot_kind": "complete", "bf_version": "0.0.2"},
+                            "status": "AVAILABLE"}
+    with pytest.raises(ValueError, match="Structure/Pool BF version"):
+        validate()
