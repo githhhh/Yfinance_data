@@ -143,17 +143,16 @@ function selectStructure(e){
 }
 $("structure-rows").addEventListener("click",selectStructure);
 $("structure-rows").addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();selectStructure(e)}});
-function visibleSource(){
- var period=$("period").value;
- var fallback=period==="midweek"&&data.midweek_fallback;
- return {source:fallback?"complete":period,fallback:fallback,rows:data[fallback?"complete":period]||[]};
-}
 function rerender(){
  if(!data)return;
- var source=visibleSource(),snap=data.dates[source.source],w=week(snap),display=source.rows.filter(function(r){return ["OBSERVING","AWAITING_DATA","PROVISIONAL_OUT","RETURNED","TREND_ENDED"].includes(r.phase)});
+ var period=$("period"),midweekAvailable=data.available&&!data.midweek_fallback&&Boolean(data.dates.midweek);
+ period.querySelector('option[value="midweek"]').disabled=!midweekAvailable;
+ if(!midweekAvailable)period.value="complete";
+ var source=period.value,snap=data.dates[source],w=week(snap);
+ var display=(data[source]||[]).filter(function(r){return ["OBSERVING","AWAITING_DATA","PROVISIONAL_OUT","RETURNED","TREND_ENDED"].includes(r.phase)});
  var confirmed=display.filter(function(r){return focusEvent(r,"PENDING_CONFIRMED",w)}).length;
  var reclaimed=display.filter(function(r){return focusEvent(r,"CEILING_RECLAIMED",w)}).length;
- $("asof").textContent=(snap||"No dated rows")+" · "+(source.fallback?"COMPLETE · Midweek unavailable/stale":source.source.toUpperCase())+(data.available?"":" · unavailable");
+ $("asof").textContent=(snap||"No dated rows")+" · "+source.toUpperCase()+(data.available?(midweekAvailable?"":" · Midweek unavailable/stale"):" · unavailable");
  $("count").innerHTML="<strong>"+display.length+"</strong> cycles";
  $("confirmed-count").textContent=confirmed;
  $("reclaimed-count").textContent=reclaimed;
