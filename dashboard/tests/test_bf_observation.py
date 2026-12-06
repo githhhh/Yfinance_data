@@ -1,3 +1,4 @@
+import pytest
 """Regression protection for A/B observation; trading projection is untouched."""
 from datetime import date
 
@@ -1216,3 +1217,27 @@ def test_invalid_old_same_day_revision_does_not_block_earlier_day(tmp_path):
     assert previous.iloc[0]["snapshot_date"] == "2026-11-02"
     assert previous.iloc[0]["latest_close"] == 103
 
+
+
+def test_selected_weekly_history_rejects_cross_generation(tmp_path):
+    import subprocess
+    from dashboard.services.bf_observation import load_previous_midweek
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True)
+    git("init", "-q")
+    git("config", "user.email", "ci@example.invalid")
+    git("config", "user.name", "CI")
+    pool = tmp_path / "us/breakout_follow_pool_midweek.csv"
+    pool.parent.mkdir()
+    def commit(day, version):
+        pd.DataFrame([published_row("A", snapshot=day, close=102)]).to_csv(pool, index=False)
+        git("add", str(pool))
+        git("commit", "-qm", f"{day}\n\nWatch-BF-Version: {version}")
+    commit("2026-11-27", "0.0.2")
+    commit("2026-11-30", "0.0.3")
+    # Prior-week snapshot is not used despite the old generation.
+    assert load_previous_midweek(tmp_path, date(2026, 11, 30), with_history_status=True) == (None, True)
+    commit("2026-12-01", "0.0.2")
+    commit("2026-12-02", "0.0.3")
+    with pytest.raises(RuntimeError, match="different BF version"):
+        load_previous_midweek(tmp_path, date(2026, 12, 2), with_history_status=True)

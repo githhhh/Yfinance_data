@@ -151,9 +151,15 @@ def load_previous_midweek(data_root: str | Path, current_date: date, *, with_his
                 # A semantically invalid revision is not a successful snapshot.
                 # A valid earlier trading day may still exist.
                 continue
-            candidates[market_date] = frame
+            candidates[market_date] = (frame, sha)
         if candidates:
-            return finish(candidates[max(candidates)], True)
+            frame, sha = candidates[max(candidates)]
+            from pool_exit_watch_store import commit_bf_version, pool_version
+            prior_version = commit_bf_version(subprocess.check_output(
+                ["git", "-C", str(data_root), "show", "-s", "--format=%B", sha], text=True))
+            if prior_version != pool_version(data_root, path):
+                raise RuntimeError("Midweek comparison baseline has different BF version")
+            return finish(frame, True)
         return finish(None, True)
     except (OSError, ValueError, subprocess.CalledProcessError,
             subprocess.TimeoutExpired, pd.errors.ParserError):
@@ -548,7 +554,7 @@ def build_observation_attention(
 # V2 intentionally supplements the existing A/B projection. Neither
 # build_observation_view nor the v1 A admission contract is rewritten.
 def load_observation_history(data_root, *, as_of, previous=None, run_cutoff=None,
-                             require_previous=True):
+                             require_previous=True, bf_version=None):
     """Read only previously committed, same-week MIDWEEK Pool snapshots.
 
     No fetch, no write and no assumption that the user's live checkout has
@@ -608,6 +614,9 @@ def load_observation_history(data_root, *, as_of, previous=None, run_cutoff=None
             day = days[0]
             if not (monday_of_week(as_of) <= day < as_of):
                 continue
+            from pool_exit_watch_store import commit_bf_version
+            if bf_version is not None and commit_bf_version(git("show", "-s", "--format=%B", sha)) != bf_version:
+                return unavailable("historical Midweek BF version differs from current")
             # Multiple edited versions of a date cannot silently be treated
             # as one published fact; don't choose a revision arbitrarily.
             signature = frame.sort_values("code").fillna("").astype(str).to_json(orient="records")

@@ -320,11 +320,12 @@ def test_weekend_legacy_functions_ast_identical_to_main(tmp_path):
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
     original_api = functions(original.stdout)
     current_api = functions(latest)
-    # Only B identity/event projection and the read-only Git-history reader
+    # Only B identity/event projection and the read-only Git-history readers
     # may evolve. The complete Weekend A price path and alert functions remain
     # AST-identical to main. The history reader has dedicated commit-depth and
     # fail-closed tests instead of a silent global exemption.
-    allowed_review_changes = {"_same_identity", "_b_event", "load_previous_midweek"}
+    allowed_review_changes = {"_same_identity", "_b_event", "load_previous_midweek",
+                              "load_observation_history"}
     assert all(current_api.get(name) == impl for name, impl in original_api.items()
                if name not in allowed_review_changes)
     assert {"_price_path", "build_observation_view",
@@ -651,3 +652,24 @@ def test_duplicate_daily_dates_with_conflicting_closes_fail_closed():
         daily={"DUPDAY": conflicting},
     )
     assert result == []
+
+
+def test_replay_history_requires_selected_generation(tmp_path):
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True)
+    git("init", "-q")
+    git("config", "user.name", "CI")
+    git("config", "user.email", "ci@example.invalid")
+    path = tmp_path / "us/breakout_follow_pool_midweek.csv"
+    path.parent.mkdir()
+    previous = pd.DataFrame([pivot("A", "2026-10-12", 100, 99)])
+    previous.to_csv(path, index=False)
+    git("add", str(path))
+    git("commit", "-qm", "old generation\n\nWatch-BF-Version: 0.0.2")
+    rows, diagnostics = load_observation_history(
+        tmp_path, as_of=date(2026, 10, 13), previous=previous, bf_version="0.0.3")
+    assert rows == [] and not diagnostics["usable"]
+    assert "version" in diagnostics["reason"]
+    rows, diagnostics = load_observation_history(
+        tmp_path, as_of=date(2026, 10, 13), previous=previous, bf_version="0.0.2")
+    assert diagnostics["usable"] and len(rows) == 1

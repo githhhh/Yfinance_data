@@ -224,57 +224,69 @@ def _git(root, *args):
     return subprocess.check_output(["git", "-C", str(root), *args])
 
 
-def _pool_record(root, ref):
+def _pair_paths(midweek=False):
+    return ("us/breakout_follow_pool_midweek.csv", WATCH_MIDWEEK) if midweek else (
+        "us/breakout_follow_pool.csv", WATCH_COMPLETE)
+
+
+def _pool_record(root, ref, *, midweek=False):
     import io
     from bf_snapshot import complete_snapshot_week, monday_of_week
-    frame = pd.read_csv(io.BytesIO(_git(root, "show", f"{ref}:us/breakout_follow_pool.csv")),
+    pool_path, _ = _pair_paths(midweek)
+    frame = pd.read_csv(io.BytesIO(_git(root, "show", f"{ref}:{pool_path}")),
                         dtype={"code": str}, keep_default_na=False,
                         float_precision="round_trip")
     source, digest = pool_identity(frame)
-    complete_snapshot_week(date.fromisoformat(source))
+    if not midweek:
+        complete_snapshot_week(date.fromisoformat(source))
     return dict(ref=ref, week=monday_of_week(date.fromisoformat(source)).isoformat(),
                 snapshot_date=source, digest=digest, rows=frame.to_dict("records"))
 
 
-def _pair_refs(root, ref):
+def _pair_refs(root, ref, *, midweek=False):
     return _git(root, "log", ref, "--first-parent", "--format=%H", "--",
-                "us/breakout_follow_pool.csv", WATCH_COMPLETE).decode().splitlines()
+                *_pair_paths(midweek)).decode().splitlines()
 
 
-def _paired_record(root, pool):
+def _paired_record(root, pool, *, midweek=False):
     import io
     ref, source, digest = pool["ref"], pool["snapshot_date"], pool["digest"]
     message = _git(root, "show", "-s", "--format=%B", ref).decode()
-    if (f"Watch-Source-Date: {source}" not in message or
-        f"Watch-Codes-SHA256: {digest}" not in message):
+    trailers = message.splitlines()
+    if (trailers.count(f"Watch-Source-Date: {source}") != 1 or
+        trailers.count(f"Watch-Codes-SHA256: {digest}") != 1):
         raise ValueError("missing Pool/Watch pair trailers")
     version = commit_bf_version(message)
+    pool_path, watch_path = _pair_paths(midweek)
     pool_ref = _git(root, "log", "-1", "--first-parent", "--format=%H", ref,
-                    "--", "us/breakout_follow_pool.csv").decode().strip()
+                    "--", pool_path).decode().strip()
     if pool_ref != ref:
         pool_version = commit_bf_version(_git(root, "show", "-s", "--format=%B", pool_ref).decode())
         if version != pool_version:
             raise ValueError("Watch-only version differs from its Pool")
-    frame = read_watch_frame(io.BytesIO(_git(root, "show", f"{ref}:{WATCH_COMPLETE}")))
+    frame = read_watch_frame(io.BytesIO(_git(root, "show", f"{ref}:{watch_path}")))
     rows = parse_watch_frame(frame)
-    if any(row["phase"] == "PROVISIONAL_OUT" or row["snapshot_date"] != source for row in rows):
-        raise ValueError("invalid Complete Watch rows")
+    if any((not midweek and row["phase"] == "PROVISIONAL_OUT") or
+           row["snapshot_date"] != source for row in rows):
+        raise ValueError("invalid paired Watch rows")
     return dict(rows=rows, pair_sha=ref, source=source, digest=digest,
                 bf_version=version, week=pool["week"])
 
 
-def published_watch_record(data_root: str | Path = ".", *, ref: str = "origin/main") -> dict:
-    """Read the latest validated Complete pair and BF generation from one Git vintage."""
+def published_watch_record(data_root: str | Path = ".", *, ref: str = "origin/main",
+                           midweek: bool = False) -> dict:
+    """Read a validated Pool/Watch pair from one Git publication, even if Watch bytes did not change."""
     import subprocess
     root = Path(data_root)
     if not (root / ".git").exists():
-        source = root / WATCH_COMPLETE
+        source = root / _pair_paths(midweek)[1]
         return dict(rows=parse_watch_csv(source) if source.exists() else [],
                     pair_sha=None, source="", digest="", bf_version="0.0.1", week="")
     try:
         pinned = _git(root, "rev-parse", ref).decode().strip()
-        head = _pool_record(root, pinned)
-        pair = _paired_record(root, _pool_record(root, _pair_refs(root, pinned)[0]))
+        head = _pool_record(root, pinned, midweek=midweek)
+        pair_ref = _pair_refs(root, pinned, midweek=midweek)[0]
+        pair = _paired_record(root, _pool_record(root, pair_ref, midweek=midweek), midweek=midweek)
         if (head["snapshot_date"], head["digest"]) != (pair["source"], pair["digest"]):
             raise ValueError("latest published Pool/Watch differs from HEAD")
         return pair
@@ -305,6 +317,131 @@ def validate_complete_revision(data_root, pool, *, bf_version, baseline_pair_sha
     if digest != pair["digest"] or set(pool["code"]) != {r["code"] for r in official["rows"]}:
         raise RuntimeError("Complete revision requires unchanged Pool membership")
     return pair
+
+
+def pool_version(root, path, *, ref="HEAD"):
+    """Version is owned by the commit that actually changed this Pool."""
+    sha = _git(root, "log", "-1", "--first-parent", "--format=%H", ref, "--", path).decode().strip()
+    if not sha:
+        raise ValueError(f"missing BF Pool history: {path}")
+    return commit_bf_version(_git(root, "show", "-s", "--format=%B", sha).decode())
+
+
+def archive_pkl_paths(root, ref):
+    """Select the immutable daily/weekly pair at the archived Pool publication."""
+    import re
+    paths = _git(root, "ls-tree", "-r", "--name-only", ref, "results_pkl").decode().splitlines()
+    daily = [p for p in paths if re.fullmatch(r"results_pkl/stock_data_[0-9]{6}_1d\.pkl", p)]
+    weekly = [p for p in paths if re.fullmatch(r"results_pkl/stock_data_[0-9]{6}_1wk\.pkl", p)]
+    if len(daily) != 1 or len(weekly) != 1 or daily[0].replace("_1d.pkl", "_1wk.pkl") != weekly[0]:
+        raise ValueError("BF cutover requires an unambiguous archived daily/weekly PKL pair")
+    return daily[0], weekly[0]
+
+
+def _prior_complete_pair(root, ref, week):
+    for pair_ref in _pair_refs(root, ref):
+        pool = _pool_record(root, pair_ref)
+        if pool["week"] < week:
+            return pool, _paired_record(root, pool)
+    raise ValueError("missing previous Complete Pool/Watch pair")
+
+
+def _archive_pool_ref(root, prior):
+    # Watch-only edits and same-week Pool revisions may occur after a newer
+    # download. Use the original Complete publication, not their PKL vintage.
+    refs = _git(root, "log", prior["pair_sha"], "--first-parent", "--format=%H",
+                "--", "us/breakout_follow_pool.csv").decode().splitlines()
+    result = None
+    for ref in refs:
+        if _pool_record(root, ref)["snapshot_date"] != prior["source"]:
+            break
+        result = ref
+    if not result:
+        raise ValueError("missing archived Complete Pool publication")
+    return result
+
+
+def validate_recomputed_baseline(root, proof, *, prior, pool, rows, bf_version):
+    """Validate producer evidence and exact initial Watch membership, not row count."""
+    from bf_snapshot import is_valid_complete_baseline
+    source, _ = pool_identity(pool)
+    if not isinstance(proof, dict) or set(proof) != {"date", "bf_version", "archive_ref", "codes", "codes_sha256"}:
+        raise ValueError("BF cutover requires recomputed baseline evidence")
+    if (proof["date"] != prior["source"] or proof["bf_version"] != bf_version
+            or proof["archive_ref"] != _archive_pool_ref(root, prior)
+            or not is_valid_complete_baseline(date.fromisoformat(proof["date"]), date.fromisoformat(source))):
+        raise ValueError("BF cutover baseline date/version/archive mismatch")
+    archive_pkl_paths(root, proof["archive_ref"])
+    codes = proof["codes"]
+    if not isinstance(codes, list) or not all(isinstance(code, str) for code in codes):
+        raise ValueError("invalid BF cutover baseline codes")
+    baseline = pd.DataFrame({"code": codes, "snapshot_date": proof["date"]})
+    _, digest = pool_identity(baseline)
+    if digest != proof["codes_sha256"]:
+        raise ValueError("BF cutover baseline membership hash mismatch")
+    if ({row["code"] for row in rows} != set(codes) - set(pool["code"])
+            or any(row["original_pool_date"] != proof["date"] for row in rows)):
+        raise ValueError("BF cutover Watch does not match recomputed baseline exits")
+
+
+def recomputed_baseline_trailer(proof):
+    return "BF-Recomputed-Baseline: " + json.dumps(proof, separators=(",", ":"), sort_keys=True)
+
+
+def validate_published_cutover(root, ref="HEAD"):
+    """Validate monotonic published generations and the active generation's original cutover."""
+    pair = published_watch_record(root, ref=ref)
+    # Read only commit metadata for the full first-parent history. No historical
+    # CSVs or PKLs need loading until we reach the active generation's first week.
+    records = _git(root, "log", ref, "-z", "--first-parent", "--format=%H%x00%B",
+                   "--", *_pair_paths()).decode().split("\0")
+    history = [(sha, message, bf_version_tuple(commit_bf_version(message)))
+               for sha, message in zip(records[::2], records[1::2])]
+    if any(new[2] < old[2] for new, old in zip(history, history[1:])):
+        raise ValueError("BF Complete generation rollback")
+    version = bf_version_tuple(pair["bf_version"])
+    generation = []
+    for sha, message, historical_version in history:
+        if historical_version != version:
+            break
+        generation.append((sha, message))
+    if not generation:
+        raise ValueError("missing current BF generation history")
+    if len(generation) == len(history):
+        return  # Initial generation has no earlier version to compare.
+
+    # The current generation may be many weeks old. Verify its first Complete
+    # week's latest published pair, not today's evolved Watch membership.
+    first_ref = generation[-1][0]
+    first = _pool_record(root, first_ref)
+    _, prior = _prior_complete_pair(root, first_ref, first["week"])
+    first_week = []
+    for sha, message in reversed(generation):
+        record = _pool_record(root, sha)
+        if record["week"] != first["week"]:
+            break
+        first_week.append((record, message))
+    initial = _paired_record(root, first_week[-1][0])
+    for record, message in reversed(first_week):
+        if record["digest"] != initial["digest"]:
+            continue
+        lines = [line.split(": ", 1)[1] for line in message.splitlines()
+                 if line.startswith("BF-Recomputed-Baseline: ")]
+        if lines:
+            if len(lines) != 1:
+                raise ValueError("duplicate BF cutover baseline proof")
+            validate_recomputed_baseline(root, json.loads(lines[0]), prior=prior,
+                                         pool=pd.DataFrame(record["rows"]), rows=initial["rows"],
+                                         bf_version=initial["bf_version"])
+            return
+        # One pre-contract production cutover was already replayed and repaired
+        # by isolated run 47634943903. Bind the exception to this immutable Watch.
+        if record["ref"] == "5f488120233d741b6a6cd44d89da5714a0ee9423":
+            audited = _paired_record(root, record)
+            normalize = lambda rows: [{k: v for k, v in row.items() if k != "download_hold_reason"} for row in rows]
+            if initial["bf_version"] == audited["bf_version"] and normalize(initial["rows"]) == normalize(audited["rows"]):
+                return
+    raise ValueError("BF cutover has no verified same-version recomputed baseline")
 
 
 def resolve_exit_watch_context(data_root, *, snapshot_date: str, midweek: bool,
@@ -339,6 +476,8 @@ def resolve_exit_watch_context(data_root, *, snapshot_date: str, midweek: bool,
         current_version = bf_version_tuple(current["bf_version"]) if current else None
         mode = None
         if old == target and (current is None or current_version == target):
+            if current is None:
+                validate_published_cutover(root, pinned)
             mode = "normal"
             if rebaseline_authorized:
                 logging.warning("ignoring residual BF Watch rebaseline authorization")
@@ -351,7 +490,9 @@ def resolve_exit_watch_context(data_root, *, snapshot_date: str, midweek: bool,
             raise ValueError("BF Watch generation/state mismatch or unauthorized rebaseline")
         return dict(mode=mode, previous_pool=prior_pool["rows"] if mode == "normal" else None,
                     previous_watch=prior["rows"] if mode == "normal" else None,
-                    baseline_pair_sha=latest["pair_sha"])
+                    baseline_pair_sha=latest["pair_sha"],
+                    prior_pair=prior,
+                    archive_ref=_archive_pool_ref(root, prior) if mode == "rebaseline" else None)
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, IndexError) as exc:
         raise RuntimeError("cannot resolve BF Exit Watch context") from exc
 
