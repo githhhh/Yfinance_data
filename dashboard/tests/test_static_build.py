@@ -317,6 +317,12 @@ def test_static_site_build_is_self_contained(tmp_path: Path) -> None:
     for path in (
         output / "index.html",
         output / "app.js",
+        output / "dashboard_data.js",
+        output / "navigation_runtime.js",
+        output / "navigation.css",
+        output / "watch_runtime.js",
+        output / "watch.css",
+        output / "pool-exit-watch.html",
         output / "table_enhancements.js",
         output / "rs_runtime.js",
         output / "styles.css",

@@ -1,0 +1,66 @@
+(() => {
+  "use strict";
+  const requests = new Map();
+  function load(path, validate, prepare) {
+    if (!requests.has(path)) {
+      const request = fetch(path, { cache: "no-store" })
+        .then(response => {
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return response.json();
+        })
+        .then(payload => {
+          if (!validate(payload)) throw new Error("Dashboard payload is incomplete");
+          // Initial rendering is part of accepting a snapshot. If it fails,
+          // reject and evict the same request before any dependent sees it.
+          prepare(payload);
+          return payload;
+        })
+        .catch(error => {
+          requests.delete(path);
+          throw error;
+        });
+      requests.set(path, request);
+    }
+    return requests.get(path);
+  }
+  // Each consumer initializes once successfully; a failed attempt remains
+  // eligible on the next visit. The shared loader deduplicates their requests.
+  function initializeOnShow(panels, initialize, onError = () => {}) {
+    let status = "idle";
+    async function attempt() {
+      if (status === "loading" || status === "ready") return;
+      status = "loading";
+      try {
+        await initialize();
+        status = "ready";
+      } catch (error) {
+        status = "error";
+        onError(error);
+      }
+    }
+    for (const panel of panels) panel.addEventListener("bf-view-shown", attempt);
+    if (panels.some(panel => !panel.hidden)) attempt();
+  }
+  const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
+  const isRows = value => Array.isArray(value) && value.every(isRecord);
+  let resolvePoolReady;
+  const poolReady = new Promise(resolve => { resolvePoolReady = resolve; });
+  window.BFDashboardData = Object.freeze({
+    loadPool: async prepare => {
+      const payload = await load("./data/dashboard.json", payload =>
+        isRecord(payload?.meta) && isRows(payload.views?.weekend?.rows)
+          && isRows(payload.views?.midweek?.rows)
+          && isRecord(payload.ui?.flow_meta) && isRecord(payload.ui?.status_meta)
+          && Array.isArray(payload.ui?.setup_options), prepare);
+      resolvePoolReady(payload);
+      return payload;
+    },
+    // Secondary consumers cannot latch a payload until Pool has rendered it.
+    whenPoolReady: () => poolReady,
+    loadWatch: prepare => load("./data/pool_exit_watch.json", payload =>
+      typeof payload?.available === "boolean" && isRecord(payload.dates)
+        && isRows(payload.complete) && isRows(payload.midweek)
+        && (payload.structure == null || isRows(payload.structure.rows)), prepare),
+    initializeOnShow,
+  });
+})();
