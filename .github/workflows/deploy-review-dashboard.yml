@@ -11,6 +11,7 @@ on:
       - 'us/bf_structure_watch.csv'
       - 'us/bf_structure_watch_meta.csv'
       - 'bf_structure_watch_store.py'
+      - 'pool_exit_watch_store.py'
       - 'results_pkl/stock_data_*_1d.pkl'
       - 'dashboard/**'
       - 'yfinance_data/**'
@@ -26,6 +27,7 @@ on:
       - 'us/bf_structure_watch.csv'
       - 'us/bf_structure_watch_meta.csv'
       - 'bf_structure_watch_store.py'
+      - 'pool_exit_watch_store.py'
       - 'results_pkl/stock_data_*_1d.pkl'
       - 'dashboard/**'
       - 'yfinance_data/**'
@@ -87,6 +89,9 @@ jobs:
         env:
           GA4_MEASUREMENT_ID: ${{ github.event_name != 'pull_request' && vars.GA4_MEASUREMENT_ID || '' }}
         run: python dashboard/build_static.py --output _site
+
+      - name: Validate production BF comparison versions
+        run: python dashboard/validate_release.py _site
 
       - name: Audit desktop and mobile browser flow
         run: |

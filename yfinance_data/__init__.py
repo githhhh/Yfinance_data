@@ -21,7 +21,9 @@ from pool_exit_watch_store import (COLUMNS, WATCH_COMPLETE, WATCH_MIDWEEK, pool_
     published_complete_pools, official_watch_for_week, watch_was_ever_published,
     watch_frame, read_watch_frame, parse_watch_csv, published_watch_state, inherit_download_holds,
     active_watch_codes, published_watch_record, bf_version_tuple, commit_bf_version,
-    resolve_exit_watch_context, official_watch_record_for_week, validate_complete_revision)
+    resolve_exit_watch_context, official_watch_record_for_week, validate_complete_revision,
+    validate_recomputed_baseline, recomputed_baseline_trailer, validate_published_cutover,
+    archive_pkl_paths, pool_version)
 from bf_snapshot import (
     BreakoutFollowPoolKind,
     classify_breakout_follow_pool,
@@ -617,7 +619,8 @@ class BreakoutFollowPoolRun:
             self._revision_workspace.cleanup()
             self._revision_workspace = None
 
-    def save_snapshot(self, pool: pd.DataFrame, *, bf_version: str | None = None) -> None:
+    def save_snapshot(self, pool: pd.DataFrame, *, bf_version: str | None = None,
+                      baseline_proof=None, watch_rows=None) -> None:
         revision = self._complete_revision
         if revision is None:
             assert_no_complete_revision_pending()
@@ -628,6 +631,18 @@ class BreakoutFollowPoolRun:
                 raise RuntimeError("Complete revision Pool is already staged")
             validate_complete_revision(DATA_ROOT, pool, bf_version=version,
                                        baseline_pair_sha=revision["pair_sha"])
+        if (Path(DATA_ROOT) / ".git").exists() and watch_was_ever_published(DATA_ROOT):
+            existing = published_watch_record(DATA_ROOT)
+            if self._midweek and existing["bf_version"] != version:
+                raise ValueError("Midweek Pool version differs from Complete baseline")
+            if bf_version_tuple(version) > bf_version_tuple(existing["bf_version"]) or baseline_proof is not None:
+                source, _ = pool_identity(pool)
+                ctx = resolve_exit_watch_context(DATA_ROOT, snapshot_date=source, midweek=self._midweek,
+                                                 bf_version=version, rebaseline_authorized=True)
+                if ctx["mode"] != "rebaseline" or watch_rows is None:
+                    raise ValueError("BF cutover requires recomputed baseline and Watch")
+                validate_recomputed_baseline(DATA_ROOT, baseline_proof, prior=ctx["prior_pair"],
+                                             pool=pool, rows=watch_rows, bf_version=version)
         self._published_bf_version = version
         # Weekend and midweek intentionally share this exact publication path:
         # structure -> LIVE EPS PIT + industry -> publication invariant -> CSV.
@@ -695,7 +710,7 @@ class BreakoutFollowPoolRun:
     def register_companion(self, *, target_path: str, staged_path: str,
                            source_pool_date: str, source_pool_codes_hash: str,
                            bf_version: str | None = None, baseline_pair_sha: str | None = None,
-                           rebaseline: bool = False) -> None:
+                           rebaseline: bool = False, baseline_proof: dict | None = None) -> None:
         """Bind one prepared CSV to this run's published Pool."""
         if self._complete_revision is not None:
             raise RuntimeError("Complete revision preserves the published Watch")
@@ -730,8 +745,24 @@ class BreakoutFollowPoolRun:
             draft = inherit_download_holds(draft, [] if rebaseline else published)
         draft.to_csv(source, index=False, encoding="utf-8-sig")
         rows = parse_watch_csv(source)
-        if rebaseline and (self._midweek or rows):
-            raise ValueError("rebaseline requires an empty Complete Watch")
+        if (Path(DATA_ROOT) / ".git").exists() and version is not None and (
+                rebaseline or published_watch_record(DATA_ROOT)["bf_version"] != bf_version):
+            context = resolve_exit_watch_context(DATA_ROOT, snapshot_date=date, midweek=self._midweek,
+                                                bf_version=bf_version, rebaseline_authorized=rebaseline)
+            if (context["mode"] == "rebaseline") != rebaseline:
+                raise ValueError("BF Watch generation must match context")
+            if rebaseline:
+                validate_recomputed_baseline(DATA_ROOT, baseline_proof, prior=context["prior_pair"],
+                                             pool=self.ensure_current_snapshot(), rows=rows,
+                                             bf_version=bf_version)
+            elif baseline_proof is not None:
+                raise ValueError("unexpected BF cutover baseline evidence")
+        elif rebaseline:
+            raise ValueError("BF cutover requires published Git provenance")
+        elif baseline_proof is not None:
+            raise ValueError("unexpected BF cutover baseline evidence")
+        elif version is not None and (Path(DATA_ROOT) / ".git").exists():
+            validate_published_cutover(DATA_ROOT, "origin/main")
         if not self._midweek and any(r["phase"] == "PROVISIONAL_OUT" for r in rows):
             raise ValueError("complete Watch cannot contain provisional rows")
         if any(r["snapshot_date"] != date for r in rows):
@@ -739,6 +770,7 @@ class BreakoutFollowPoolRun:
         self._watch_companion = dict(target=str(target_path), staged=str(staged_path),
                                       date=date, digest=digest, watch_version=version,
                                       bf_version=bf_version, rebaseline=rebaseline,
+                                      baseline_proof=baseline_proof,
                                       sha=sha256(source.read_bytes()).hexdigest())
 
     def register_structure_companion(self, payload: dict) -> None:
@@ -825,6 +857,11 @@ class BreakoutFollowPoolRun:
             if sha256(staged.read_bytes()).hexdigest() != art["sha"]:
                 raise RuntimeError("staged Watch mutated")
             if art["rebaseline"] and (Path(DATA_ROOT) / ".git").exists():
+                context = resolve_exit_watch_context(DATA_ROOT, snapshot_date=art["date"], midweek=False,
+                    bf_version=art["bf_version"], rebaseline_authorized=True)
+                validate_recomputed_baseline(DATA_ROOT, art["baseline_proof"],
+                    prior=context["prior_pair"], pool=self.ensure_current_snapshot(),
+                    rows=parse_watch_csv(staged), bf_version=art["bf_version"])
                 prior = published_watch_record(DATA_ROOT)
                 if prior["bf_version"] != art["bf_version"]:
                     # A Watch-only commit must inherit its underlying Pool version.
@@ -842,7 +879,8 @@ class BreakoutFollowPoolRun:
                                                  dir=str(midweek.parent))
                 try:
                     with os.fdopen(fd, "wb") as handle:
-                        handle.write(published.read_bytes())
+                        watch_frame([], snapshot_date=art["date"], pool_codes_hash=art["digest"]).to_csv(
+                            handle, index=False, encoding="utf-8-sig")
                     os.replace(temp_path, midweek)
                 finally:
                     if os.path.exists(temp_path):
@@ -866,12 +904,14 @@ class BreakoutFollowPoolRun:
                 replace_artifacts(DATA_ROOT, *artifacts)
 
         _commit_pool(self.path, extra_paths=extra_paths,
-                     before_stage=prepare_locked_companions, bf_version=art["bf_version"])
+                     before_stage=prepare_locked_companions, bf_version=art["bf_version"],
+                     **({"baseline_proof": art["baseline_proof"]} if art["baseline_proof"] is not None else {}))
         if art["rebaseline"] and (Path(DATA_ROOT) / ".git").exists():
             pair = published_watch_record(DATA_ROOT)
-            if pair["bf_version"] != art["bf_version"] or pair["rows"] or (
+            if pair["bf_version"] != art["bf_version"] or (
                 pair["source"], pair["digest"]) != (art["date"], art["digest"]):
                 raise RuntimeError("published BF rebaseline pair verification failed")
+            validate_published_cutover(DATA_ROOT, "origin/main")
         self._watch_companion = None
         self._structure_companion = None
 
@@ -1016,6 +1056,7 @@ def _commit_managed_csv(paths: str | list[str], *, message: str,
                     raise RuntimeError(
                         "managed publication refuses unpaired historical Pool ancestor"
                     )
+                validate_published_cutover(root, commit_sha)
 
     revision_ref = _COMPLETE_REVISION_PENDING_REF
 
@@ -1161,7 +1202,8 @@ def _commit_managed_csv(paths: str | list[str], *, message: str,
 
 
 def _commit_pool(pool_path: str, *, extra_paths: list[str] | None = None,
-                 before_stage=None, bf_version: str = "0.0.1", finalize_revision=None) -> None:
+                 before_stage=None, bf_version: str = "0.0.1", finalize_revision=None,
+                 baseline_proof=None) -> None:
     """Commit only a pool that satisfies the current EPS publication contract."""
     if os.path.exists(pool_path):
         pool = pd.read_csv(pool_path, dtype={"code": str}, keep_default_na=False, na_values=[""], encoding="utf-8-sig")
@@ -1176,6 +1218,8 @@ def _commit_pool(pool_path: str, *, extra_paths: list[str] | None = None,
     if extra_paths:
         source, digest = pool_identity(pool)
         message += f"\n\nWatch-Source-Date: {source}\nWatch-Codes-SHA256: {digest}\nWatch-BF-Version: {bf_version}"
+    if baseline_proof is not None:
+        message += "\n" + recomputed_baseline_trailer(baseline_proof)
     if finalize_revision is not None:
         _commit_managed_csv(managed_paths, message=message, before_stage=before_stage,
                             finalize_revision=finalize_revision)

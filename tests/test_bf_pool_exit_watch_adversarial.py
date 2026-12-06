@@ -773,8 +773,11 @@ def test_versioned_pair_context_rebaseline_and_corrupt_prior(tmp_path):
     assert store.published_watch_state(root)[1] != before
     assert store.published_watch_record(root)["bf_version"] == "0.0.2"
     assert context("2026-10-30")["mode"] == "rebaseline"
-    assert context("2026-11-04", midweek=True)["mode"] == "normal"
-    assert context("2026-11-06", allow=True)["mode"] == "normal"
+    # A generation marker and empty Watch alone no longer authorize subsequent comparisons.
+    with pytest.raises(RuntimeError):
+        context("2026-11-04", midweek=True)
+    with pytest.raises(RuntimeError):
+        context("2026-11-06", allow=True)
     with pytest.raises(RuntimeError):
         context("2026-10-23", allow=True)
     # An unversioned Watch-only revision cannot inherit an A5 Pool.

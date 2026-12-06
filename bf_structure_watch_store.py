@@ -300,6 +300,10 @@ def load_structure_watch(root, watch_payload=None):
         source, _ = pool_identity(pool)
         if source != meta["snapshot_date"]:
             return unavailable("INVALID", meta)
+        if (root / ".git").exists():
+            from pool_exit_watch_store import pool_version
+            if meta["bf_version"] != pool_version(root, POOL_PATHS[meta["snapshot_kind"]]):
+                raise RuntimeError("Structure Watch version differs from corresponding Pool")
         rows = _parse_rows(raw, source)
         if meta["status"] == "UNAVAILABLE":
             return unavailable("UNAVAILABLE" if not rows else "INVALID", meta)

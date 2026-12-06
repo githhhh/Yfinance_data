@@ -10,6 +10,7 @@ on:
       - 'dashboard/pool-exit-watch.html'
       - 'dashboard/tests/*watch*'
       - 'tests/test_bf_pool_exit_watch*'
+      - 'tests/test_bf_cutover_contract.py'
       - 'tests/test_watch_download_hold.py'
       - '.github/workflows/bf-pool-exit-watch-data-branch-ci.yml'
   workflow_dispatch:
@@ -31,7 +32,7 @@ jobs:
           python-version: '3.12'
       - run: pip install -r dashboard/requirements-test.txt
       - run: python -m compileall -q pool_exit_watch_store.py DataStore.py market_universe.py yfinance_data dashboard/build_static.py
-      - run: python -m pytest -q tests/test_bf_pool_exit_watch_store.py tests/test_bf_pool_exit_watch_adversarial.py tests/test_watch_download_hold.py dashboard/tests/test_pool_exit_watch_static.py
+      - run: python -m pytest -q tests/test_bf_pool_exit_watch_store.py tests/test_bf_pool_exit_watch_adversarial.py tests/test_bf_cutover_contract.py tests/test_watch_download_hold.py dashboard/tests/test_pool_exit_watch_static.py
       - name: Verify migrated official Watch is paired to branch HEAD
         run: |
           git update-ref refs/remotes/origin/main HEAD

@@ -427,6 +427,11 @@ def build_dashboard_payload(
             and Path(complete_path).resolve() ==
             (PROJECT_ROOT / "us" / "breakout_follow_pool.csv").resolve()
         )
+        if published_input and analysis.midweek_baseline_available and (PROJECT_ROOT / ".git").exists():
+            from pool_exit_watch_store import pool_version
+            if pool_version(PROJECT_ROOT, "us/breakout_follow_pool.csv") != pool_version(
+                    PROJECT_ROOT, "us/breakout_follow_pool_midweek.csv"):
+                raise RuntimeError("Midweek Pool comparison uses different BF versions")
         effective_previous = previous_pool if published_input else None
         history_verified = published_input and effective_previous is not None
         if published_input and effective_previous is None and snapshot_date is not None:
