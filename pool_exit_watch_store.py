@@ -346,19 +346,22 @@ def _prior_complete_pair(root, ref, week):
     raise ValueError("missing previous Complete Pool/Watch pair")
 
 
-def _archive_pool_ref(root, prior):
-    # Watch-only edits and same-week Pool revisions may occur after a newer
-    # download. Use the original Complete publication, not their PKL vintage.
-    refs = _git(root, "log", prior["pair_sha"], "--first-parent", "--format=%H",
+def archived_complete_pool_ref(root, pool_ref, snapshot_date):
+    """Find the original archive even if a Complete snapshot was revised later."""
+    refs = _git(root, "log", pool_ref, "--first-parent", "--format=%H",
                 "--", "us/breakout_follow_pool.csv").decode().splitlines()
     result = None
     for ref in refs:
-        if _pool_record(root, ref)["snapshot_date"] != prior["source"]:
+        if _pool_record(root, ref)["snapshot_date"] != snapshot_date:
             break
         result = ref
     if not result:
         raise ValueError("missing archived Complete Pool publication")
     return result
+
+
+def _archive_pool_ref(root, prior):
+    return archived_complete_pool_ref(root, prior["pair_sha"], prior["source"])
 
 
 def validate_recomputed_baseline(root, proof, *, prior, pool, rows, bf_version):
@@ -542,14 +545,15 @@ def pool_identity(pool: pd.DataFrame) -> tuple[str, str]:
     return dates.iloc[0].date().isoformat(), sha256("\n".join(codes).encode()).hexdigest()
 
 
-def published_complete_pools(data_root: str | Path = ".", *, limit: int = 3) -> list[dict]:
+def published_complete_pools(data_root: str | Path = ".", *, limit: int = 3,
+                             ref: str = "origin/main") -> list[dict]:
     """Read latest distinct complete Pool weeks from published Git history."""
     import subprocess
     import io
     from datetime import date
     from bf_snapshot import complete_snapshot_week, monday_of_week
     root = Path(data_root)
-    log = subprocess.check_output(["git", "-C", str(root), "log", "origin/main",
+    log = subprocess.check_output(["git", "-C", str(root), "log", ref,
                                    "--first-parent", "--format=%H", "--",
                                    "us/breakout_follow_pool.csv"], text=True)
     found = {}

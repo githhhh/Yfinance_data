@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./watch.css">
   <link rel="stylesheet" href="./navigation.css">
+  <link rel="stylesheet" href="./pullback.css">
   <style>
     .table-shell {
       overscroll-behavior-x: none;
@@ -87,6 +88,15 @@
       </div>
     </section>
   </main>
+ <section id="pullback-view" class="watch-layout" data-dashboard-view="pullback" hidden>
+  <header class="watch-heading">
+   <div><h1>Pullback</h1><p class="watch-subtitle" data-pullback-date></p></div>
+   <div class="watch-toolbar"><label class="watch-filter"><span class="pullback-sr-only">Period</span>
+    <select data-pullback-period><option value="complete">Complete</option><option value="midweek" disabled>Midweek · Provisional</option></select>
+   </label></div>
+  </header>
+  <div data-pullback-groups aria-live="polite">Loading Confirm events…</div>
+ </section>
  <section id="structure-view" class="watch-layout" data-dashboard-view="structure" hidden>
   <header class="watch-heading"><div><h1>Structure Watch</h1><p id="structure-asof" class="watch-subtitle">Loading observation…</p></div><div id="structure-count" class="watch-count"></div></header>
   <section class="watch-events" aria-label="Current structure focus">
@@ -125,6 +135,9 @@
       <button type="button" id="view-pool" data-dock-view="pool" aria-pressed="true">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Pool</span>
       </button>
+      <button type="button" id="view-pullback" data-dock-view="pullback" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l5 8 4 3 8-10"/><path d="M15 7h5v5"/></svg><span>Pullback</span>
+      </button>
       <button type="button" id="view-exit" data-dock-view="exit" aria-pressed="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10h20" stroke-dasharray="2 3"/><path d="M2 5l4-2 4 14h5l6-11"/><circle cx="13" cy="17" r="1.3" fill="currentColor" stroke="none"/></svg><span>Exit Watch</span>
       </button>
@@ -137,6 +150,7 @@
   <script src="./dashboard_data.js" defer></script>
   <script src="./navigation_runtime.js" defer></script>
   <script src="./watch_runtime.js" defer></script>
+  <script src="./pullback_runtime.js" defer></script>
   <script src="./app.js" defer></script>
   <script src="./rs_runtime.js" defer></script>
   <script src="./table_enhancements.js" defer></script>

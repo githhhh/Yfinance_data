@@ -1,0 +1,14 @@
+#pullback-view .watch-toolbar { margin: 0; }
+#pullback-view .watch-heading { align-items: center; }
+.pullback-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.pullback-group { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; background: var(--panel); }
+.pullback-group summary, .pullback-group li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; font-size: 13px; }
+.pullback-group summary { cursor: pointer; }
+.pullback-group summary::-webkit-details-marker { display: none; }
+.pullback-group summary > span:first-child { overflow-wrap: anywhere; }
+.pullback-count { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pullback-count::after { content: "›"; display: inline-block; margin-left: 7px; }
+.pullback-group[open] .pullback-count::after { transform: rotate(90deg); }
+.pullback-group ul { list-style: none; margin: 0; padding: 0; }
+.pullback-group li { border-top: 1px solid var(--line); }
+.pullback-group li span { color: var(--muted); }
