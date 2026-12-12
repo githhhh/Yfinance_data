@@ -2,6 +2,7 @@
   "use strict";
   const panel = document.querySelector("[data-dashboard-view='pullback']");
   const period = panel.querySelector("[data-pullback-period]");
+  const allPending = panel.querySelector("[data-pullback-all]");
   const date = panel.querySelector("[data-pullback-date]");
   const list = panel.querySelector("[data-pullback-groups]");
   const open = {complete: new Set(), midweek: new Set()};
@@ -21,11 +22,13 @@
       : view.date || "";
     if (view.baseline_date) date.textContent += " · Pending baseline " + view.baseline_date;
     list.replaceChildren();
-    if (!view.available || view.groups.length === 0) {
+    const groups = allPending.checked ? view.groups
+      : view.groups.filter(group => group.count > 0 || group.previous_count > 0);
+    if (!view.available || groups.length === 0) {
       list.append(element("p", view.available ? "No Confirm events" : "Comparison unavailable", "watch-subtitle"));
       return;
     }
-    for (const group of view.groups) {
+    for (const group of groups) {
       const key = JSON.stringify([group.sector, group.industry]);
       const details = element("details", "", "pullback-group");
       details.open = open[active].has(key);
@@ -65,6 +68,7 @@
     }
   }
   period.addEventListener("change", render);
+  allPending.addEventListener("change", render);
   window.BFDashboardData.initializeOnShow([panel], () => window.BFDashboardData.loadPullback(payload => {
     snapshot = payload;
     period.options[1].disabled = !payload.midweek.available && !payload.midweek.date;

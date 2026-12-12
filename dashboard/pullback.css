@@ -1,4 +1,8 @@
-#pullback-view .watch-toolbar { margin: 0; }
+#pullback-view .watch-toolbar { margin: 0; display: flex; flex-shrink: 0; }
+.pullback-all { white-space: nowrap; }
+@media (max-width: 480px) {
+  #pullback-view .watch-toolbar { flex-direction: column; align-items: flex-end; gap: 5px; }
+}
 #pullback-view .watch-heading { align-items: center; }
 .pullback-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .pullback-group { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; background: var(--panel); }
