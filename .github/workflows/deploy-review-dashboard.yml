@@ -12,6 +12,7 @@ on:
       - 'us/bf_structure_watch_meta.csv'
       - 'bf_structure_watch_store.py'
       - 'pool_exit_watch_store.py'
+      - 'bf_pullback_events.json'
       - 'results_pkl/stock_data_*_1d.pkl'
       - 'dashboard/**'
       - 'yfinance_data/**'
@@ -28,6 +29,7 @@ on:
       - 'us/bf_structure_watch_meta.csv'
       - 'bf_structure_watch_store.py'
       - 'pool_exit_watch_store.py'
+      - 'bf_pullback_events.json'
       - 'results_pkl/stock_data_*_1d.pkl'
       - 'dashboard/**'
       - 'yfinance_data/**'
@@ -125,3 +127,4 @@ jobs:
       - name: Deploy GitHub Pages
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+
