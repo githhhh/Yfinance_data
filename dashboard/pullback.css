@@ -6,6 +6,11 @@
 .pullback-group summary { cursor: pointer; }
 .pullback-group summary::-webkit-details-marker { display: none; }
 .pullback-group summary > span:first-child { overflow-wrap: anywhere; }
+.pullback-metrics { display: flex; align-items: center; justify-content: flex-end; flex-shrink: 0; gap: 8px; }
+.pullback-pending { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) {
+  .pullback-metrics { flex-direction: column; align-items: flex-end; gap: 2px; }
+}
 .pullback-count { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pullback-count::after { content: "›"; display: inline-block; margin-left: 7px; }
 .pullback-group[open] .pullback-count::after { transform: rotate(90deg); }

@@ -18,17 +18,18 @@ const serve = http.createServer((req, res) => {
   fs.createReadStream(file).pipe(res);
 });
 const software = {
-  sector: "Technology Services", industry: "Packaged Software", count: 1, previous_count: 2,
+  sector: "Technology Services", industry: "Packaged Software", count: 1, previous_count: 2, pending_count: 24,
   tickers: [{code:"MGNI",change:""},{code:"U",change:"removed"}],
 };
 const fixture = {
   default_period:"midweek",
-  complete:{available:true,date:"2026-12-04",comparison_date:"2026-11-27",groups:[
-    {...software,count:2,previous_count:null,tickers:[{code:"PANW",change:""},{code:"TENB",change:""}]},
+  complete:{available:true,date:"2026-12-04",baseline_date:"2026-11-27",comparison_date:"2026-11-27",groups:[
+    {...software,count:2,previous_count:1,pending_count:21,tickers:[{code:"PANW",change:"current_week"},{code:"TENB",change:"current_week"},{code:"FROG",change:"previous_week"}]},
   ]},
-  midweek:{available:true,date:"2026-12-10",comparison_date:"2026-12-09",groups:[
+  midweek:{available:true,date:"2026-12-10",baseline_date:"2026-12-04",comparison_date:"2026-12-09",groups:[
     software,
     {...software,industry:"Medical Specialties",count:0,previous_count:1,tickers:[{code:"TEST",change:"removed"}]},
+    {...software,industry:"Semiconductors",count:0,previous_count:0,pending_count:3,tickers:[]},
   ]},
 };
 
@@ -51,8 +52,13 @@ async function main() {
       const software = panel.locator("details").filter({hasText:"Packaged Software"});
       await software.locator("summary").waitFor();
       assert.equal(await software.locator(".pullback-count").textContent(), "Confirm 2 → 1");
-      assert.equal(await panel.locator("[data-pullback-date]").textContent(), "2026-12-09 → 2026-12-10");
-      assert.equal(await panel.locator(".pullback-count").last().textContent(), "Confirm 1 → 0");
+      assert.equal(await panel.locator("[data-pullback-date]").textContent(), "2026-12-09 → 2026-12-10 · Pending baseline 2026-12-04");
+      assert.equal(await software.locator(".pullback-pending").textContent(), "Pending 24");
+      assert.equal(await panel.locator("details").filter({hasText:"Medical Specialties"}).locator(".pullback-count").textContent(), "Confirm 1 → 0");
+      const waiting = panel.locator("details").filter({hasText:"Semiconductors"});
+      assert.equal(await waiting.locator(".pullback-pending").textContent(), "Pending 3");
+      await waiting.locator("summary").click();
+      assert.equal(await waiting.locator("li").textContent(), "No Confirm events");
       assert.equal(await software.locator("li:visible").count(), 0);
       await software.locator("summary").click();
       assert.deepEqual(await software.locator("li strong").allTextContents(), ["MGNI", "U"]);
@@ -65,9 +71,12 @@ async function main() {
       assert.equal(await software.locator("li:visible").count(), 2, "expanded group remains resident");
       assert.equal(await period.inputValue(), "midweek");
       await period.selectOption("complete");
-      assert.equal(await software.locator(".pullback-count").textContent(), "Confirm 2");
+      assert.equal(await software.locator(".pullback-count").textContent(), "Confirm 1 → 2");
+      assert.equal(await software.locator(".pullback-pending").textContent(), "Pending 21");
       await software.locator("summary").click();
-      assert.deepEqual(await software.locator("li strong").allTextContents(), ["PANW", "TENB"]);
+      assert.deepEqual(await software.locator("li strong").allTextContents(), ["PANW", "TENB", "FROG"]);
+      assert.equal(await software.getByText("Prior week").count(), 1);
+      assert.equal(await software.getByText("Removed").count(), 0);
       await period.selectOption("midweek");
       assert.equal(await software.locator("li:visible").count(), 2);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth), "viewport overflow");

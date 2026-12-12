@@ -16,7 +16,7 @@ class TestPullbackDisplay(unittest.TestCase):
         key = ("Technology Services", "Packaged Software")
         status = pb._period({key: {"MGNI"}}, {key: {"MGNI", "U"}})
         self.assertEqual(status["groups"], [{"sector": key[0], "industry": key[1], "count": 1,
-                                            "previous_count": 2, "tickers": [
+                                            "pending_count": 0, "previous_count": 2, "tickers": [
                                                 {"code": "MGNI", "change": ""},
                                                 {"code": "U", "change": "removed"}]}])
         self.assertEqual(pb._period({}, {key: {"U"}})["groups"][0]["count"], 0)
@@ -31,8 +31,10 @@ class TestPullbackDisplay(unittest.TestCase):
             root = Path(directory)
             meta = {"complete_snapshot_date": "2026-12-04", "midweek_snapshot_date": "2026-12-10",
                     "midweek_baseline_available": True}
-            source = {"schema": 1, "complete": {
-                "complete_ref": "c", "current": {"date": "2026-12-04", "events": []}, "previous": None},
+            source = {"schema": 1, "pending": {"complete_ref": "c", "date": "2026-12-04",
+                "rows": [event("MGNI"), event("U"), event("WAIT")]}, "complete": {
+                "complete_ref": "c", "baseline": {"complete_ref": "p", "date": "2026-11-27", "rows": []},
+                "current": {"date": "2026-12-04", "events": []}, "previous": None},
                 "midweek": {"complete_ref": "c", "midweek_ref": "m",
                             "current": {"date": "2026-12-10", "events": [event("MGNI")]},
                             "previous": {"date": "2026-12-09", "events": [event("MGNI"), event("U")]}}}
@@ -48,6 +50,9 @@ class TestPullbackDisplay(unittest.TestCase):
                 self.assertEqual(result["complete"]["groups"], [])
                 self.assertEqual(result["midweek"]["groups"][0]["previous_count"], 2)
                 self.assertEqual(result["midweek"]["groups"][0]["count"], 1)
+                self.assertEqual(result["midweek"]["groups"][0]["pending_count"], 3)
+                self.assertEqual(result["midweek"]["baseline_date"], "2026-12-04")
+                self.assertEqual(result["complete"]["baseline_date"], "2026-11-27")
                 source["midweek"]["midweek_ref"] = "stale"
                 save()
                 self.assertFalse(build()["midweek"]["available"])
@@ -60,3 +65,19 @@ class TestPullbackDisplay(unittest.TestCase):
                 source["complete"]["complete_ref"] = "stale"
                 save()
                 self.assertFalse(build()["complete"]["available"])
+
+    def test_baseline_only_and_independent_complete_events(self):
+        soft = ("Technology Services", "Packaged Software")
+        other = ("Electronic Technology", "Semiconductors")
+        status = pb._period({soft: {"NEW", "BOTH"}}, {soft: {"OLD", "BOTH"}},
+                            baseline={soft: {"NEW", "BOTH", "WAIT"}, other: {"IDLE"}},
+                            baseline_date="2026-11-27", kind="complete")
+        groups = {g["industry"]: g for g in status["groups"]}
+        self.assertEqual(groups["Packaged Software"]["pending_count"], 3)
+        self.assertEqual(groups["Packaged Software"]["previous_count"], 2)
+        self.assertEqual(groups["Packaged Software"]["tickers"], [
+            {"code": "BOTH", "change": "both_weeks"}, {"code": "NEW", "change": "current_week"},
+            {"code": "OLD", "change": "previous_week"}])
+        self.assertEqual(groups["Semiconductors"]["pending_count"], 1)
+        self.assertEqual(groups["Semiconductors"]["count"], 0)
+        self.assertEqual(groups["Semiconductors"]["tickers"], [])

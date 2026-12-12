@@ -19,6 +19,7 @@
     date.textContent = view.comparison_date && view.date
       ? view.comparison_date + " → " + view.date
       : view.date || "";
+    if (view.baseline_date) date.textContent += " · Pending baseline " + view.baseline_date;
     list.replaceChildren();
     if (!view.available || view.groups.length === 0) {
       list.append(element("p", view.available ? "No Confirm events" : "Comparison unavailable", "watch-subtitle"));
@@ -36,20 +37,27 @@
       const name = element("span", group.industry);
       if (group.sector) name.title = group.sector;
       let count = "Confirm " + group.count;
-      if (group.previous_count !== null && group.previous_count !== group.count) {
+      if (group.previous_count !== null && (active === "complete" || group.previous_count !== group.count)) {
         count = "Confirm " + group.previous_count + " → " + group.count;
       } else {
         const added = group.tickers.filter(ticker => ticker.change === "added").length;
         const removed = group.tickers.filter(ticker => ticker.change === "removed").length;
         if (added && removed) count += " · +" + added + " −" + removed;
       }
-      summary.append(name, element("span", count, "pullback-count"));
+      const metrics = element("span", "", "pullback-metrics");
+      metrics.append(element("span", "Pending " + group.pending_count, "pullback-pending"),
+        element("span", count, "pullback-count"));
+      summary.append(name, metrics);
       const rows = element("ul");
+      if (!group.tickers.length) rows.append(element("li", "No Confirm events"));
       for (const ticker of group.tickers) {
         const row = element("li");
         row.append(element("strong", ticker.code));
         if (ticker.change === "added") row.append(element("span", "Added"));
         if (ticker.change === "removed") row.append(element("span", "Removed"));
+        if (ticker.change === "previous_week") row.append(element("span", "Prior week"));
+        if (ticker.change === "current_week") row.append(element("span", "This week"));
+        if (ticker.change === "both_weeks") row.append(element("span", "Both weeks"));
         rows.append(row);
       }
       details.append(summary, rows);
