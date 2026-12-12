@@ -30,6 +30,7 @@ const fixture = {
     software,
     {...software,industry:"Medical Specialties",count:0,previous_count:1,tickers:[{code:"TEST",change:"removed"}]},
     {...software,industry:"Semiconductors",count:0,previous_count:0,pending_count:3,tickers:[]},
+    {...software,industry:"Major Banks",count:1,previous_count:1,tickers:[{code:"NEW",change:"added"},{code:"OLD",change:"removed"}]},
   ]},
 };
 
@@ -49,6 +50,7 @@ async function main() {
       await page.goto(url + "#pullback");
       const panel = page.locator("#pullback-view");
       const period = panel.locator("[data-pullback-period]");
+      const allPending = panel.locator("[data-pullback-all]");
       const software = panel.locator("details").filter({hasText:"Packaged Software"});
       await software.locator("summary").waitFor();
       assert.equal(await software.locator(".pullback-count").textContent(), "Confirm 2 → 1");
@@ -56,6 +58,12 @@ async function main() {
       assert.equal(await software.locator(".pullback-pending").textContent(), "Pending 24");
       assert.equal(await panel.locator("details").filter({hasText:"Medical Specialties"}).locator(".pullback-count").textContent(), "Confirm 1 → 0");
       const waiting = panel.locator("details").filter({hasText:"Semiconductors"});
+      assert.equal(await allPending.isChecked(), false);
+      assert.equal(await waiting.count(), 0);
+      assert.equal(await panel.locator("details").count(), 3);
+      assert.equal(await panel.locator("details").filter({hasText:"Major Banks"}).locator(".pullback-count").textContent(), "Confirm 1 · +1 −1");
+      await allPending.check();
+      assert.equal(await panel.locator("details").count(), 4);
       assert.equal(await waiting.locator(".pullback-pending").textContent(), "Pending 3");
       await waiting.locator("summary").click();
       assert.equal(await waiting.locator("li").textContent(), "No Confirm events");
@@ -70,6 +78,10 @@ async function main() {
       }
       assert.equal(await software.locator("li:visible").count(), 2, "expanded group remains resident");
       assert.equal(await period.inputValue(), "midweek");
+      assert.equal(await allPending.isChecked(), true, "filter remains resident");
+      await allPending.uncheck();
+      assert.equal(await waiting.count(), 0);
+      assert.equal(await software.locator("li:visible").count(), 2, "filter preserves expanded Confirm group");
       await period.selectOption("complete");
       assert.equal(await software.locator(".pullback-count").textContent(), "Confirm 1 → 2");
       assert.equal(await software.locator(".pullback-pending").textContent(), "Pending 21");
@@ -87,12 +99,40 @@ async function main() {
     await page.route("**/data/pullback_confirm.json", route => route.fulfill({json:{
       default_period:"complete",
       complete:{available:false,date:"2026-12-04",comparison_date:null,groups:[]},
-      midweek:{available:true,date:"2026-12-10",comparison_date:null,groups:[]},
+      midweek:{available:true,date:"2026-12-10",comparison_date:null,groups:[
+        {...software,count:0,previous_count:null,pending_count:24,tickers:[]},
+      ]},
     }}));
     await page.goto(url + "#pullback");
     await page.getByText("Comparison unavailable").waitFor();
     await page.locator("[data-pullback-period]").selectOption("midweek");
     await page.getByText("No Confirm events").waitFor();
+    assert.equal(await page.locator("#pullback-view details").count(), 0);
+    await page.locator("[data-pullback-all]").check();
+    assert.equal(await page.locator("#pullback-view details").count(), 1);
+    await page.locator("#pullback-view details summary").click();
+    await page.getByText("No Confirm events").waitFor();
+    await page.close();
+
+    // The built authority payload must also obey the display-only filter.
+    const live = JSON.parse(fs.readFileSync(path.join(root, "data/pullback_confirm.json"), "utf8"));
+    const livePage = await browser.newPage({viewport:{width:320,height:760}});
+    await livePage.goto(url + "#pullback");
+    const livePanel = livePage.locator("#pullback-view");
+    const livePeriod = livePanel.locator("[data-pullback-period]");
+    await livePanel.locator("[data-pullback-date]").waitFor();
+    await livePage.waitForFunction(() => document.querySelector("[data-pullback-groups]").textContent !== "Loading Confirm events…");
+    for (const kind of ["complete","midweek"]) {
+      if (!live[kind].available) continue;
+      await livePeriod.selectOption(kind);
+      const expected = live[kind].groups.filter(group => group.count > 0 || group.previous_count > 0);
+      assert.equal(await livePanel.locator("details").count(), expected.length);
+      await livePanel.locator("[data-pullback-all]").check();
+      assert.equal(await livePanel.locator("details").count(), live[kind].groups.length);
+      await livePanel.locator("[data-pullback-all]").uncheck();
+      assert.ok(await livePage.evaluate(() => document.documentElement.scrollWidth === innerWidth));
+    }
+    await livePage.close();
   } finally {
     await browser.close();
   }
