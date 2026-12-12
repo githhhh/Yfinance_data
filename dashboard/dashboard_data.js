@@ -61,6 +61,10 @@
       typeof payload?.available === "boolean" && isRecord(payload.dates)
         && isRows(payload.complete) && isRows(payload.midweek)
         && (payload.structure == null || isRows(payload.structure.rows)), prepare),
+    loadPullback: prepare => load("./data/pullback_confirm.json", payload =>
+      ["complete", "midweek"].every(key => typeof payload?.[key]?.available === "boolean"
+        && isRows(payload[key].groups)
+        && payload[key].groups.every(group => isRows(group.tickers))), prepare),
     initializeOnShow,
   });
 })();

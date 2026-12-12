@@ -12,6 +12,7 @@ on:
       - 'us/bf_structure_watch_meta.csv'
       - 'bf_structure_watch_store.py'
       - 'pool_exit_watch_store.py'
+      - 'bf_pullback_events.json'
       - 'results_pkl/stock_data_*_1d.pkl'
       - 'dashboard/**'
       - 'yfinance_data/**'
@@ -28,6 +29,7 @@ on:
       - 'us/bf_structure_watch_meta.csv'
       - 'bf_structure_watch_store.py'
       - 'pool_exit_watch_store.py'
+      - 'bf_pullback_events.json'
       - 'results_pkl/stock_data_*_1d.pkl'
       - 'dashboard/**'
       - 'yfinance_data/**'
@@ -75,6 +77,7 @@ jobs:
           node --check dashboard/dashboard_data.js
           node --check dashboard/navigation_runtime.js
           node --check dashboard/watch_runtime.js
+          node --check dashboard/pullback_runtime.js
           node dashboard/tests/review_ui_contract.cjs
           python -m py_compile dashboard/build_static.py
 
@@ -98,6 +101,7 @@ jobs:
           npm install --no-save --no-package-lock playwright@1.56.1
           node dashboard/tests/review_browser_smoke.cjs
           node dashboard/tests/watch_browser_smoke.cjs
+          node dashboard/tests/pullback_browser_smoke.cjs
 
       - name: Configure GitHub Pages
         if: github.event_name != 'pull_request'
@@ -123,3 +127,4 @@ jobs:
       - name: Deploy GitHub Pages
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+

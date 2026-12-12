@@ -1,4 +1,4 @@
-/* Navigation is independent of the width and layout of the three views. */
+/* Navigation is independent of the width and layout of the views. */
 [data-dashboard-view][hidden] { display: none !important; }
 :root {
   --dock-height: 52px;

@@ -1,0 +1,103 @@
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const http = require("node:http");
+const path = require("node:path");
+const { chromium } = require("playwright");
+
+const root = path.resolve("_site");
+const serve = http.createServer((req, res) => {
+  const name = new URL(req.url, "http://127.0.0.1").pathname;
+  const file = path.join(root, name === "/" ? "index.html" : name);
+  const types = {".html":"text/html", ".js":"text/javascript", ".css":"text/css", ".json":"application/json"};
+  if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    res.writeHead(404).end();
+    return;
+  }
+  res.setHeader("Content-Type", types[path.extname(file)] || "application/octet-stream");
+  fs.createReadStream(file).pipe(res);
+});
+const software = {
+  sector: "Technology Services", industry: "Packaged Software", count: 1, previous_count: 2, pending_count: 24,
+  tickers: [{code:"MGNI",change:""},{code:"U",change:"removed"}],
+};
+const fixture = {
+  default_period:"midweek",
+  complete:{available:true,date:"2026-12-04",baseline_date:"2026-11-27",comparison_date:"2026-11-27",groups:[
+    {...software,count:2,previous_count:1,pending_count:21,tickers:[{code:"PANW",change:"current_week"},{code:"TENB",change:"current_week"},{code:"FROG",change:"previous_week"}]},
+  ]},
+  midweek:{available:true,date:"2026-12-10",baseline_date:"2026-12-04",comparison_date:"2026-12-09",groups:[
+    software,
+    {...software,industry:"Medical Specialties",count:0,previous_count:1,tickers:[{code:"TEST",change:"removed"}]},
+    {...software,industry:"Semiconductors",count:0,previous_count:0,pending_count:3,tickers:[]},
+  ]},
+};
+
+async function main() {
+  await new Promise(resolve => serve.listen(0, "127.0.0.1", resolve));
+  const url = "http://127.0.0.1:" + serve.address().port + "/";
+  const executablePath = process.env.CHROMIUM_EXECUTABLE
+    || ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].find(p => fs.existsSync(p));
+  const browser = await chromium.launch(executablePath
+    ? {executablePath, headless:true, args:["--no-sandbox"]} : {channel:"chrome", headless:true});
+  try {
+    for (const width of [320, 1360]) {
+      const page = await browser.newPage({viewport:{width,height:760}, hasTouch:width===320});
+      const errors=[];
+      page.on("pageerror", error => errors.push(String(error)));
+      await page.route("**/data/pullback_confirm.json", route => route.fulfill({json:fixture}));
+      await page.goto(url + "#pullback");
+      const panel = page.locator("#pullback-view");
+      const period = panel.locator("[data-pullback-period]");
+      const software = panel.locator("details").filter({hasText:"Packaged Software"});
+      await software.locator("summary").waitFor();
+      assert.equal(await software.locator(".pullback-count").textContent(), "Confirm 2 → 1");
+      assert.equal(await panel.locator("[data-pullback-date]").textContent(), "2026-12-09 → 2026-12-10 · Pending baseline 2026-12-04");
+      assert.equal(await software.locator(".pullback-pending").textContent(), "Pending 24");
+      assert.equal(await panel.locator("details").filter({hasText:"Medical Specialties"}).locator(".pullback-count").textContent(), "Confirm 1 → 0");
+      const waiting = panel.locator("details").filter({hasText:"Semiconductors"});
+      assert.equal(await waiting.locator(".pullback-pending").textContent(), "Pending 3");
+      await waiting.locator("summary").click();
+      assert.equal(await waiting.locator("li").textContent(), "No Confirm events");
+      assert.equal(await software.locator("li:visible").count(), 0);
+      await software.locator("summary").click();
+      assert.deepEqual(await software.locator("li strong").allTextContents(), ["MGNI", "U"]);
+      assert.equal(await software.getByText("Removed").count(), 1);
+      for (const target of ["pool","pullback"]) {
+        if (width > 760) await page.locator(".dock-handle").hover();
+        await page.locator(`#view-${target}`).click();
+        await page.locator(`[data-dashboard-view="${target}"]`).waitFor();
+      }
+      assert.equal(await software.locator("li:visible").count(), 2, "expanded group remains resident");
+      assert.equal(await period.inputValue(), "midweek");
+      await period.selectOption("complete");
+      assert.equal(await software.locator(".pullback-count").textContent(), "Confirm 1 → 2");
+      assert.equal(await software.locator(".pullback-pending").textContent(), "Pending 21");
+      await software.locator("summary").click();
+      assert.deepEqual(await software.locator("li strong").allTextContents(), ["PANW", "TENB", "FROG"]);
+      assert.equal(await software.getByText("Prior week").count(), 1);
+      assert.equal(await software.getByText("Removed").count(), 0);
+      await period.selectOption("midweek");
+      assert.equal(await software.locator("li:visible").count(), 2);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth), "viewport overflow");
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+    const page = await browser.newPage();
+    await page.route("**/data/pullback_confirm.json", route => route.fulfill({json:{
+      default_period:"complete",
+      complete:{available:false,date:"2026-12-04",comparison_date:null,groups:[]},
+      midweek:{available:true,date:"2026-12-10",comparison_date:null,groups:[]},
+    }}));
+    await page.goto(url + "#pullback");
+    await page.getByText("Comparison unavailable").waitFor();
+    await page.locator("[data-pullback-period]").selectOption("midweek");
+    await page.getByText("No Confirm events").waitFor();
+  } finally {
+    await browser.close();
+  }
+}
+main().then(() => console.log("Pullback browser flow passed")).catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+}).finally(() => serve.close());

@@ -24,6 +24,7 @@ from dashboard.services.bf_observation import (
     load_daily_snapshot,
     load_previous_midweek,
 )
+from dashboard.services.bf_pullback_confirm import build_pullback_confirm_payload
 from dashboard.services.bf_review_presentation import decorate_observation_view
 from dashboard.field_config import FLOW_CARD_META, STATUS_META
 from dashboard.services.bf_midweek_review import (
@@ -43,6 +44,8 @@ STATIC_ASSETS = (
     "navigation.css",
     "watch_runtime.js",
     "watch.css",
+    "pullback_runtime.js",
+    "pullback.css",
     "table_enhancements.js",
     "rs_runtime.js",
     "interaction_runtime.js",
@@ -663,6 +666,14 @@ def build_site(
     (data_dir / "pool_exit_watch.json").write_text(
         json.dumps(watch_payload, ensure_ascii=False, default=str, separators=(",", ":")),
         encoding="utf-8")
+
+    pullback_payload = build_pullback_confirm_payload(
+        PROJECT_ROOT, complete_path, midweek_path, payload["meta"], payload["default_period"],
+    )
+    (data_dir / "pullback_confirm.json").write_text(
+        json.dumps(pullback_payload, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
 
     (output / ".nojekyll").write_text("", encoding="utf-8")
     return output
