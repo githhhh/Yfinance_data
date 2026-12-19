@@ -42,6 +42,7 @@ STATIC_ASSETS = (
     "dashboard_data.js",
     "navigation_runtime.js",
     "navigation.css",
+    "secondary_table.js",
     "watch_runtime.js",
     "watch.css",
     "pullback_runtime.js",

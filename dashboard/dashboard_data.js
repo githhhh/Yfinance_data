@@ -45,6 +45,8 @@
   const isRows = value => Array.isArray(value) && value.every(isRecord);
   let resolvePoolReady;
   const poolReady = new Promise(resolve => { resolvePoolReady = resolve; });
+  let resolveReferenceReady;
+  const referenceReady = new Promise(resolve => { resolveReferenceReady = resolve; });
   window.BFDashboardData = Object.freeze({
     loadPool: async prepare => {
       const payload = await load("./data/dashboard.json", payload =>
@@ -53,18 +55,29 @@
           && isRecord(payload.ui?.flow_meta) && isRecord(payload.ui?.status_meta)
           && Array.isArray(payload.ui?.setup_options), prepare);
       resolvePoolReady(payload);
+      resolveReferenceReady();
       return payload;
     },
-    // Secondary consumers cannot latch a payload until Pool has rendered it.
+    // Pool metadata remains tied to a successfully rendered Pool; the shared
+    // RS source can also start after a direct secondary-view render.
     whenPoolReady: () => poolReady,
-    loadWatch: prepare => load("./data/pool_exit_watch.json", payload =>
-      typeof payload?.available === "boolean" && isRecord(payload.dates)
-        && isRows(payload.complete) && isRows(payload.midweek)
-        && (payload.structure == null || isRows(payload.structure.rows)), prepare),
-    loadPullback: prepare => load("./data/pullback_confirm.json", payload =>
-      ["complete", "midweek"].every(key => typeof payload?.[key]?.available === "boolean"
-        && isRows(payload[key].groups)
-        && payload[key].groups.every(group => isRows(group.tickers))), prepare),
+    whenReferenceReady: () => referenceReady,
+    loadWatch: async prepare => {
+      const payload = await load("./data/pool_exit_watch.json", payload =>
+        typeof payload?.available === "boolean" && isRecord(payload.dates)
+          && isRows(payload.complete) && isRows(payload.midweek)
+          && (payload.structure == null || isRows(payload.structure.rows)), prepare);
+      resolveReferenceReady();
+      return payload;
+    },
+    loadPullback: async prepare => {
+      const payload = await load("./data/pullback_confirm.json", payload =>
+        ["complete", "midweek"].every(key => typeof payload?.[key]?.available === "boolean"
+          && isRows(payload[key].groups)
+          && payload[key].groups.every(group => isRows(group.tickers))), prepare);
+      resolveReferenceReady();
+      return payload;
+    },
     initializeOnShow,
   });
 })();

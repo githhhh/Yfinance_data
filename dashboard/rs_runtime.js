@@ -179,7 +179,9 @@
   }
 
   function percentile(value) {
-    const parsed = Number(String(value ?? "").trim());
+    const raw = String(value ?? "").trim();
+    if (!raw) return null;
+    const parsed = Number(raw);
     return Number.isFinite(parsed) && parsed >= 0 && parsed <= 99 ? Math.round(parsed) : null;
   }
 
@@ -259,6 +261,8 @@
   // Display-only reference API. It never participates in the authoritative Pool projection.
   window.BFIndustryRS = Object.freeze({
     stockRS: (code) => ratingFor(code)?.current ?? null,
+    stockDisplay: displayValue,
+    stockReference: () => ({status: reference.status, sourceDate: reference.sourceDate}),
     industryForCode,
     industryRS: industryRank,
     status: () => industries.status,
@@ -645,11 +649,6 @@
     });
   }
 
-  async function ensureDashboard() {
-    if (!dashboard) dashboard = await window.BFDashboardData.whenPoolReady();
-    return dashboard;
-  }
-
   async function loadReference({ preserve = false } = {}) {
     if (loading) return;
     loading = true;
@@ -667,10 +666,7 @@
     scheduleRefresh();
 
     try {
-      const [, commitResponse] = await Promise.all([
-        ensureDashboard(),
-        fetch(COMMIT_URL, { cache: "no-store" }),
-      ]);
+      const commitResponse = await fetch(COMMIT_URL, { cache: "no-store" });
       if (!commitResponse.ok) throw new Error(`RS metadata HTTP ${commitResponse.status}`);
       const commits = await commitResponse.json();
       const latest = Array.isArray(commits) ? commits[0] : null;
@@ -748,10 +744,11 @@
   ensureStyles();
   scheduleRefresh();
   app.addEventListener("bf-view-hidden", closePopover);
-  // Only a successfully rendered Pool releases the dependent consumers.
-  // RS-source failures retain the existing explicit Refresh/Retry semantics.
+  // Start once after any accepted view. Direct Watch/Pullback links never
+  // need to fetch Pool; later Pool metadata only updates its freshness view.
   window.BFDashboardData.whenPoolReady().then(payload => {
     dashboard = payload;
-    return loadReference();
+    scheduleRefresh();
   });
+  window.BFDashboardData.whenReferenceReady().then(() => loadReference());
 })();

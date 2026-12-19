@@ -46,6 +46,18 @@ async function main() {
       const page = await browser.newPage({viewport:{width,height:760}, hasTouch:width===320});
       const errors=[];
       page.on("pageerror", error => errors.push(String(error)));
+      let poolRequests=0, rsRequests=0;
+      page.on("request",request=>{if(request.url().endsWith("/data/dashboard.json"))poolRequests++;});
+      await page.route("**/repos/Fred6725/rs-log/commits?**", route => {
+        rsRequests++;
+        return route.fulfill({json:[{sha:"pullback-rs",commit:{committer:{date:"2026-12-11T00:00:00Z"}}}]});
+      });
+      await page.route("**/rs-log/pullback-rs/output/rs_stocks.csv", route => route.fulfill({
+        body:"Ticker,Percentile,1M_RS_Percentile,3M_RS_Percentile,6M_RS_Percentile,Industry\nMGNI,75,75,75,75,Software\nU,95,95,95,95,Software\nPANW,88,88,88,88,Software\nTENB,66,66,66,66,Software"
+      }));
+      await page.route("**/rs-log/pullback-rs/output/rs_industries.csv", route => route.fulfill({
+        body:'Industry,Percentile,Tickers\nSoftware,85,"MGNI,U,PANW,TENB"'
+      }));
       await page.route("**/data/pullback_confirm.json", route => route.fulfill({json:fixture}));
       await page.goto(url + "#pullback");
       const panel = page.locator("#pullback-view");
@@ -53,41 +65,65 @@ async function main() {
       const allPending = panel.locator("[data-pullback-all]");
       const software = panel.locator("details").filter({hasText:"Packaged Software"});
       await software.locator("summary").waitFor();
-      assert.equal(await software.locator(".pullback-count").textContent(), "Confirm 2 → 1");
+      assert.equal(poolRequests,0,"Direct Pullback entry must not initialize Pool");
+      const groupOrder=()=>panel.locator("details summary > span:first-child").allTextContents();
+      const defaultGroups=await groupOrder();
+      for (const button of await panel.locator("[data-pullback-sort] button").all()){
+        await button.click();
+        assert.equal(await button.getAttribute("aria-pressed"),"true");
+        await panel.locator("[data-pullback-reset]").click();
+        assert.deepEqual(await groupOrder(),defaultGroups);
+      }
+      assert.equal(await software.locator(".pullback-count").textContent(), "2 → 1");
       assert.equal(await panel.locator("[data-pullback-date]").textContent(), "2026-12-09 → 2026-12-10 · Pending baseline 2026-12-04");
-      assert.equal(await software.locator(".pullback-pending").textContent(), "Pending 24");
-      assert.equal(await panel.locator("details").filter({hasText:"Medical Specialties"}).locator(".pullback-count").textContent(), "Confirm 1 → 0");
+      assert.equal(await software.locator(".pullback-pending").textContent(), "24");
+      assert.equal(await panel.locator("details").filter({hasText:"Medical Specialties"}).locator(".pullback-count").textContent(), "1 → 0");
       const waiting = panel.locator("details").filter({hasText:"Semiconductors"});
       assert.equal(await allPending.isChecked(), false);
       assert.equal(await waiting.count(), 0);
       assert.equal(await panel.locator("details").count(), 3);
-      assert.equal(await panel.locator("details").filter({hasText:"Major Banks"}).locator(".pullback-count").textContent(), "Confirm 1 · +1 −1");
+      assert.equal(await panel.locator("details").filter({hasText:"Major Banks"}).locator(".pullback-count").textContent(), "1 · +1 −1");
       await allPending.check();
       assert.equal(await panel.locator("details").count(), 4);
-      assert.equal(await waiting.locator(".pullback-pending").textContent(), "Pending 3");
+      assert.equal(await waiting.locator(".pullback-pending").textContent(), "3");
       await waiting.locator("summary").click();
       assert.equal(await waiting.locator("li").textContent(), "No Confirm events");
       assert.equal(await software.locator("li:visible").count(), 0);
       await software.locator("summary").click();
       assert.deepEqual(await software.locator("li strong").allTextContents(), ["MGNI", "U"]);
       assert.equal(await software.getByText("Removed").count(), 1);
+      await page.waitForFunction(()=>document.querySelector('[data-ticker="MGNI"] .pullback-rs')?.textContent==="75");
+      const rs=software.locator('[data-secondary-sort="rs"] button');
+      await rs.click();
+      assert.deepEqual(await software.locator("li strong").allTextContents(), ["U", "MGNI"]);
+      await rs.click();
+      assert.deepEqual(await software.locator("li strong").allTextContents(), ["MGNI", "U"]);
+      await rs.click();
+      assert.deepEqual(await software.locator("li strong").allTextContents(), ["MGNI", "U"]);
+      await rs.click();
+      assert.deepEqual(await software.locator("li strong").allTextContents(), ["U", "MGNI"]);
       for (const target of ["pool","pullback"]) {
         if (width > 760) await page.locator(".dock-handle").hover();
         await page.locator(`#view-${target}`).click();
         await page.locator(`[data-dashboard-view="${target}"]`).waitFor();
       }
       assert.equal(await software.locator("li:visible").count(), 2, "expanded group remains resident");
+      assert.deepEqual(await software.locator("li strong").allTextContents(), ["U", "MGNI"], "manual ticker sort survives Dock switching");
+      assert.equal(rsRequests,1,"Pullback and Pool share one RS source");
       assert.equal(await period.inputValue(), "midweek");
       assert.equal(await allPending.isChecked(), true, "filter remains resident");
       await allPending.uncheck();
       assert.equal(await waiting.count(), 0);
       assert.equal(await software.locator("li:visible").count(), 2, "filter preserves expanded Confirm group");
       await period.selectOption("complete");
-      assert.equal(await software.locator(".pullback-count").textContent(), "Confirm 1 → 2");
-      assert.equal(await software.locator(".pullback-pending").textContent(), "Pending 21");
+      assert.equal(await software.locator(".pullback-count").textContent(), "1 → 2");
+      assert.equal(await software.locator(".pullback-pending").textContent(), "21");
       await software.locator("summary").click();
       assert.deepEqual(await software.locator("li strong").allTextContents(), ["PANW", "TENB", "FROG"]);
       assert.equal(await software.getByText("Prior week").count(), 1);
+      assert.equal(await software.locator('[data-ticker="FROG"] .pullback-rs').textContent(),"N/A");
+      await software.locator('[data-secondary-sort="rs"] button').click();
+      assert.deepEqual(await software.locator("li strong").allTextContents(), ["PANW","TENB","FROG"]);
       assert.equal(await software.getByText("Removed").count(), 0);
       await period.selectOption("midweek");
       assert.equal(await software.locator("li:visible").count(), 2);
@@ -96,6 +132,7 @@ async function main() {
       await page.close();
     }
     const page = await browser.newPage();
+    await page.route("**/repos/Fred6725/rs-log/commits?**", route => route.fulfill({status:503}));
     await page.route("**/data/pullback_confirm.json", route => route.fulfill({json:{
       default_period:"complete",
       complete:{available:false,date:"2026-12-04",comparison_date:null,groups:[]},
@@ -105,6 +142,7 @@ async function main() {
     }}));
     await page.goto(url + "#pullback");
     await page.getByText("Comparison unavailable").waitFor();
+    await page.getByText("RS unavailable").waitFor();
     await page.locator("[data-pullback-period]").selectOption("midweek");
     await page.getByText("No Confirm events").waitFor();
     assert.equal(await page.locator("#pullback-view details").count(), 0);
@@ -117,6 +155,7 @@ async function main() {
     // The built authority payload must also obey the display-only filter.
     const live = JSON.parse(fs.readFileSync(path.join(root, "data/pullback_confirm.json"), "utf8"));
     const livePage = await browser.newPage({viewport:{width:320,height:760}});
+    await livePage.route("**/repos/Fred6725/rs-log/commits?**", route => route.fulfill({status:503}));
     await livePage.goto(url + "#pullback");
     const livePanel = livePage.locator("#pullback-view");
     const livePeriod = livePanel.locator("[data-pullback-period]");

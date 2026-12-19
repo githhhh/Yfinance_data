@@ -3,6 +3,14 @@
 var data=null, selectedCode=null, eventFilter=null, currentRows=[];
 function $(id){return document.getElementById(id)}
 const exitView=$("exit-view"),structureView=$("structure-view");
+const table=window.BFSecondaryTable;
+const exitSorts={complete:null,midweek:null};
+let structureSort=null;
+const exitSort=()=>exitSorts[$("period").value];
+const syncExitSort=table.attach(exitView.querySelector("thead"),exitSort,
+ state=>{exitSorts[$("period").value]=state},rerender,$("exit-reset"));
+const syncStructureSort=table.attach(structureView.querySelector("thead"),()=>structureSort,
+ state=>{structureSort=state},renderStructure,$("structure-reset"));
 function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function num(v){if(v==null||v==="")return null;var n=Number(v);return Number.isFinite(n)?n:null}
 function money(v){var n=num(v);return n===null?"—":"$"+n.toFixed(2)}
@@ -98,6 +106,11 @@ function renderStructure(){
  var s=data&&data.structure||{status:"MISSING",rows:[]},m=s.meta||{},rows=s.rows||[];
  var filter=$("structure-state").value;
  var visible=rows.filter(function(r){return filter==="ALL"||(filter==="DEFAULT"?r.default_visible:filter==="NEAR_BREAKOUT"?r.state==="AWAITING_BREAKOUT"&&r.default_visible:r.state===filter)});
+ visible=table.order(visible,structureSort,function(r,field){
+  return {code:r.code,rs:table.rsValue(r.code),state:structureLabels[r.state],ceiling:num(r.ceiling),vs:num(r.vs_ceiling_pct)}[field];
+ });
+ syncStructureSort();
+ table.refreshReferenceInfo(structureView);
  var available=s.status==="AVAILABLE"||s.status==="EMPTY";
  var count=function(state,focus){return rows.filter(function(r){return r.state===state&&(!focus||r.default_visible)}).length};
  $("structure-near-count").textContent=available?count("AWAITING_BREAKOUT",true):"—";
@@ -112,8 +125,8 @@ function renderStructure(){
  $("structure-rows").innerHTML=visible.length?visible.map(function(r){
   var ev=(r.current_events||[]).join(" · ");
   var limited=r.gap_weeks?'<span title="Missing market weeks: evidence limited" aria-label="Evidence limited"> *</span>':"";
-  return '<tr data-structure-code="'+esc(r.code)+'" tabindex="0" aria-selected="'+(structureSelected===r.code?"true":"false")+'"><td class="watch-code">'+esc(r.code)+'</td><td>'+esc(structureLabels[r.state])+limited+(ev?'<small class="watch-row-sub">'+esc(ev)+'</small>':"")+'</td><td>'+esc(money(r.ceiling))+'</td><td>'+esc(pct(r.vs_ceiling_pct))+'</td></tr>';
- }).join(""):'<tr><td colspan="4" class="watch-no-rows">'+esc(s.status==="AVAILABLE"?"No matching observations":s.status==="EMPTY"?"No observations":s.status)+'</td></tr>';
+  return '<tr data-structure-code="'+esc(r.code)+'" tabindex="0" aria-selected="'+(structureSelected===r.code?"true":"false")+'"><td class="watch-code">'+esc(r.code)+'</td><td class="watch-rs">'+esc(table.rsDisplay(r.code))+'</td><td>'+esc(structureLabels[r.state])+limited+(ev?'<small class="watch-row-sub">'+esc(ev)+'</small>':"")+'</td><td>'+esc(money(r.ceiling))+'</td><td>'+esc(pct(r.vs_ceiling_pct))+'</td></tr>';
+ }).join(""):'<tr><td colspan="5" class="watch-no-rows">'+esc(s.status==="AVAILABLE"?"No matching observations":s.status==="EMPTY"?"No observations":s.status)+'</td></tr>';
  var r=visible.find(function(row){return row.code===structureSelected});
  if(!r){structureSelected=null;$("structure-detail").textContent="Select a ticker to inspect the current structure.";return;}
  var parts=["Ceiling "+money(r.ceiling)+" · formed "+(r.ceiling_date||"—"),"Close "+money(r.latest_close),"Breakout "+(r.breakout_date||"—"),"Lost "+(r.last_loss_date||"—"),"Reclaim "+(r.last_reclaim_date||"—"),"Trade pullback touch "+(r.pullback_touch_date||"—"),"Trade pullback confirmation "+(r.pullback_confirm_date||"—"),(r.pullback_confirm_date?"Trade confirmed high ":"Trade pending high ")+money(r.pending_high),"Trend ended "+(r.trend_end_date||"—")];
@@ -164,16 +177,24 @@ function rerender(){
   var rank=function(r){return r.phase==="TREND_ENDED"?5:focusEvent(r,"PENDING_CONFIRMED",w)?0:focusEvent(r,"CEILING_RECLAIMED",w)?1:qualification(r)?2:r.phase==="RETURNED"?3:4};
   return rank(a)-rank(b)||String(a.code).localeCompare(String(b.code))
  });
+ currentRows=table.order(currentRows,exitSort(),function(r,field){
+  const interval=pathAge(r,w);
+  return {code:r.code,rs:table.rsValue(r.code),observation:pathLabel(r,w),vs:num(r.vs_original_pct),
+   weeks:interval.short==="—"?null:parseInt(interval.short,10),reason:pendingData(r)?"NO DATA":r.last_exit_reason||"UNVERIFIED"}[field];
+ });
+ syncExitSort();
+ table.refreshReferenceInfo(exitView);
  $("list-title").textContent=(eventFilter==="PENDING_CONFIRMED"?"Pending Confirmed":eventFilter==="CEILING_RECLAIMED"?"Ceiling Reclaimed":"Observation")+" · "+currentRows.length;
  $("rows").innerHTML=currentRows.length?currentRows.map(function(r){
   var t=pathLabel(r,w),v=num(r.vs_original_pct),interval=pathAge(r,w),emph=focusEvent(r,"PENDING_CONFIRMED",w)||focusEvent(r,"CEILING_RECLAIMED",w);
   var status=r.phase==="TREND_ENDED"?"Old trend ended":pendingData(r)?"No verified Pool Exit":qualification(r)?(confirmedOnPath(r)?"Native first confirmation completed":r.pending_status==="PENDING"?"Native confirmation pending":"Confirmation not established"):r.pending_status==="PENDING"?"Pending · path unverified":r.phase==="RETURNED"?"Back in BF Pool":"";
   return '<tr data-code="'+esc(r.code)+'" tabindex="-1" aria-selected="'+(selectedCode===r.code?"true":"false")+'" class="'+(selectedCode===r.code?"is-selected":"")+'">'+
   '<td class="watch-code" title="'+esc(r.code)+'">'+esc(r.code)+'</td>'+
+  '<td class="watch-rs">'+esc(table.rsDisplay(r.code))+'</td>'+
   '<td title="'+esc(t)+'"><span class="'+(emph?"watch-event-strong":"")+'">'+esc(t)+'</span>'+(status?'<small class="watch-row-sub">'+esc(status)+'</small>':"")+'</td>'+
   '<td class="'+(v!==null?(v<0?"watch-vs-negative":"watch-vs-positive"):"")+'">'+esc(pct(v))+'</td>'+
   '<td title="'+esc(interval.long)+'">'+esc(interval.short)+'</td><td>'+esc(pendingData(r)?"NO DATA":r.last_exit_reason||"UNVERIFIED")+'</td></tr>';
- }).join(""):'<tr><td colspan="5" class="watch-no-rows">'+(eventFilter?"No qualified pullback "+esc(eventFilter==="PENDING_CONFIRMED"?"confirmation":"Ceiling reclaim")+" in this snapshot.":"No matching observations.")+'</td></tr>';
+ }).join(""):'<tr><td colspan="6" class="watch-no-rows">'+(eventFilter?"No qualified pullback "+esc(eventFilter==="PENDING_CONFIRMED"?"confirmation":"Ceiling reclaim")+" in this snapshot.":"No matching observations.")+'</td></tr>';
  if(!currentRows.some(function(r){return r.code===selectedCode}))selectedCode=null;
  selectCode(selectedCode);
 }
@@ -185,7 +206,7 @@ function selectCode(code){
  $("selected").innerHTML=chosen?selectedView(chosen):'<div class="watch-empty-selected">Select a ticker to inspect the original Ceiling and observed event path.</div>';
  if(chosen){
   var target=Array.from(exitView.querySelectorAll("#rows tr[data-code]")).find(function(x){return x.dataset.code===code});
-  if(target){var tr=document.createElement("tr");tr.className="watch-detail-row";var td=document.createElement("td");td.colSpan=5;td.innerHTML=selectedView(chosen);tr.appendChild(td);target.insertAdjacentElement("afterend",tr);}
+  if(target){var tr=document.createElement("tr");tr.className="watch-detail-row";var td=document.createElement("td");td.colSpan=6;td.innerHTML=selectedView(chosen);tr.appendChild(td);target.insertAdjacentElement("afterend",tr);}
  }
 }
 $("rows").addEventListener("click",function(e){var tr=e.target.closest("tr[data-code]");if(tr)selectCode(tr.dataset.code===selectedCode?null:tr.dataset.code)});
@@ -203,6 +224,21 @@ $("period").addEventListener("change",function(){eventFilter=null;rerender()});
 $("reason").addEventListener("change",rerender);
 $("clear").addEventListener("click",function(){eventFilter=null;rerender()});
 exitView.querySelectorAll("[data-event-filter]").forEach(function(b){b.addEventListener("click",function(){eventFilter=eventFilter===b.dataset.eventFilter?null:b.dataset.eventFilter;rerender()})});
+// Refreshing RS is display-only; reapply a manually selected RS order, otherwise
+// update cells in place without perturbing the authority order or selection.
+$("app").addEventListener("bf-rs-updated",function(){
+ if(!data)return;
+ if(exitSort()?.field==="rs")rerender();
+ else {
+  table.refreshReferenceInfo(exitView);
+  exitView.querySelectorAll("tr[data-code]").forEach(tr=>{tr.querySelector(".watch-rs").textContent=table.rsDisplay(tr.dataset.code)});
+ }
+ if(structureSort?.field==="rs")renderStructure();
+ else {
+  table.refreshReferenceInfo(structureView);
+  structureView.querySelectorAll("tr[data-structure-code]").forEach(tr=>{tr.querySelector(".watch-rs").textContent=table.rsDisplay(tr.dataset.structureCode)});
+ }
+});
 // Both Watch views consume the same payload. Their controls and selection
 // remain mounted; navigation never invokes either renderer.
 window.BFDashboardData.initializeOnShow([exitView,structureView], async function(){

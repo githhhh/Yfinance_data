@@ -509,10 +509,12 @@ async function ready() {
       assert.equal(watchRequests,1);
       await Promise.all([page.waitForResponse(r=>r.url().endsWith("/pool_exit_watch.json")),clickDock("structure")]);
       await page.waitForFunction(()=>document.querySelector("#structure-asof").textContent.includes("EMPTY"));
+      await page.waitForFunction(()=>window.BFIndustryRS.status()==="ready");
+      assert.equal(rsRequests,1,"Successful secondary view may initialize shared RS without Pool");
       assert.equal(await page.locator('#rows tr[data-code="RECOVERED"]').count(),1);
       await clickDock("pool");
       await page.waitForFunction(()=>document.querySelector(".error-card")?.textContent.includes("incomplete"));
-      assert.equal(rsRequests,0);
+      assert.equal(rsRequests,1);
       await clickDock("exit");
       assert.equal(await page.locator('#period option[value="midweek"]').evaluate(option=>option.disabled),false);
       await page.locator("#period").selectOption("midweek");
@@ -525,18 +527,18 @@ async function ready() {
       await Promise.all([page.waitForResponse(r=>r.url().endsWith("/data/dashboard.json")),clickDock("pool")]);
       await page.waitForFunction(()=>document.querySelector(".error-card")?.textContent.includes("incomplete"));
       assert.equal(poolRequests,3,"Null rows must fail closed");
-      assert.equal(rsRequests,0);
+      assert.equal(rsRequests,1);
       await clickDock("exit");
       await clickDock("pool");
       await page.waitForFunction(()=>document.querySelector(".error-card")?.textContent.includes("map"));
       assert.equal(poolRequests,4,"An otherwise parseable payload can fail first render");
-      assert.equal(rsRequests,0,"Render failure must not release the RS consumer");
+      assert.equal(rsRequests,1,"Pool render failure must not restart the shared RS source");
       await clickDock("structure");
       await clickDock("pool");
       await page.locator(".review-section").waitFor();
       await page.waitForFunction(()=>window.BFIndustryRS.status()==="ready");
       assert.equal(poolRequests,5,"Pool HTTP, malformed payload and render failures must be retryable and deduplicated");
-      assert.equal(rsRequests,1,"RS initializes once after Pool recovers");
+      assert.equal(rsRequests,1,"Pool recovery reuses the shared RS source");
       await assertDock();
       await clickDock("exit");
       assert.equal(await page.locator("#period").inputValue(),"midweek");
@@ -635,6 +637,7 @@ async function ready() {
       // A valid unavailable snapshot is a successful fetch, not a network error.
       const unavailable = await browser.newPage({viewport:{width:844,height:390},hasTouch:true,isMobile:true});
       let unavailableRequests=0;
+      await unavailable.route("**/repos/Fred6725/rs-log/commits?**", route => route.fulfill({status:503}));
       await unavailable.route("**/data/pool_exit_watch.json", route => {
         unavailableRequests++;
         return route.fulfill({json:{available:false,dates:{},complete:[],midweek:[],

@@ -5,74 +5,126 @@
   const allPending = panel.querySelector("[data-pullback-all]");
   const date = panel.querySelector("[data-pullback-date]");
   const list = panel.querySelector("[data-pullback-groups]");
+  const header = panel.querySelector("[data-pullback-sort]");
+  const table = window.BFSecondaryTable;
   const open = {complete: new Set(), midweek: new Set()};
-  let snapshot;
+  const groupSort = {complete: null, midweek: null};
+  const tickerSorts = new Map();
+  let snapshot, renderedPeriod;
+  let refreshTickers = [];
+  const syncSort = table.attach(header, () => groupSort[period.value],
+    state => { groupSort[period.value] = state; }, render, panel.querySelector("[data-pullback-reset]"));
+
   function element(tag, text, className) {
     const node = document.createElement(tag);
     if (text) node.textContent = text;
     if (className) node.className = className;
     return node;
   }
+  const changeLabels = {added:"Added", removed:"Removed", previous_week:"Prior week",
+    current_week:"This week", both_weeks:"Both weeks"};
+
   function render() {
     if (!snapshot) return;
+    // Capture the actual open state before rebuilding, even if a toggle event
+    // is still queued. Each period and group keeps its own state and sorting.
+    if (renderedPeriod) {
+      for (const details of list.querySelectorAll("details[data-group-key]")) {
+        if (details.open) open[renderedPeriod].add(details.dataset.groupKey);
+        else open[renderedPeriod].delete(details.dataset.groupKey);
+      }
+    }
     const active = period.value;
     const view = snapshot[active];
+    renderedPeriod = active;
+    table.refreshReferenceInfo(panel);
+    syncSort();
     date.textContent = view.comparison_date && view.date
       ? view.comparison_date + " → " + view.date
       : view.date || "";
     if (view.baseline_date) date.textContent += " · Pending baseline " + view.baseline_date;
     list.replaceChildren();
-    const groups = allPending.checked ? view.groups
+    refreshTickers = [];
+    let groups = allPending.checked ? view.groups
       : view.groups.filter(group => group.count > 0 || group.previous_count > 0);
-    if (!view.available || groups.length === 0) {
+    header.hidden = !view.available || groups.length === 0;
+    if (header.hidden) {
       list.append(element("p", view.available ? "No Confirm events" : "Comparison unavailable", "watch-subtitle"));
       return;
     }
+    groups = table.order(groups, groupSort[active], (group, field) =>
+      ({industry:group.industry, pending:group.pending_count, confirm:group.count})[field]);
     for (const group of groups) {
       const key = JSON.stringify([group.sector, group.industry]);
+      const sortKey = JSON.stringify([active, key]);
       const details = element("details", "", "pullback-group");
+      details.dataset.groupKey = key;
       details.open = open[active].has(key);
-      details.addEventListener("toggle", () => {
-        if (details.open) open[active].add(key);
-        else open[active].delete(key);
-      });
       const summary = element("summary");
       const name = element("span", group.industry);
       if (group.sector) name.title = group.sector;
-      let count = "Confirm " + group.count;
+      let count = String(group.count);
       if (group.previous_count !== null && (active === "complete" || group.previous_count !== group.count)) {
-        count = "Confirm " + group.previous_count + " → " + group.count;
+        count = group.previous_count + " → " + group.count;
       } else {
         const added = group.tickers.filter(ticker => ticker.change === "added").length;
         const removed = group.tickers.filter(ticker => ticker.change === "removed").length;
         if (added && removed) count += " · +" + added + " −" + removed;
       }
-      const metrics = element("span", "", "pullback-metrics");
-      metrics.append(element("span", "Pending " + group.pending_count, "pullback-pending"),
+      summary.append(name, element("span", String(group.pending_count), "pullback-pending"),
         element("span", count, "pullback-count"));
-      summary.append(name, metrics);
+      details.append(summary);
       const rows = element("ul");
-      if (!group.tickers.length) rows.append(element("li", "No Confirm events"));
-      for (const ticker of group.tickers) {
-        const row = element("li");
-        row.append(element("strong", ticker.code));
-        if (ticker.change === "added") row.append(element("span", "Added"));
-        if (ticker.change === "removed") row.append(element("span", "Removed"));
-        if (ticker.change === "previous_week") row.append(element("span", "Prior week"));
-        if (ticker.change === "current_week") row.append(element("span", "This week"));
-        if (ticker.change === "both_weeks") row.append(element("span", "Both weeks"));
-        rows.append(row);
+      function renderTickers() {
+        rows.replaceChildren();
+        const tickers = table.order(group.tickers, tickerSorts.get(sortKey), (ticker, field) =>
+          ({code:ticker.code, rs:table.rsValue(ticker.code), change:changeLabels[ticker.change] || ""})[field]);
+        if (!tickers.length) rows.append(element("li", "No Confirm events", "pullback-no-tickers"));
+        for (const ticker of tickers) {
+          const row = element("li");
+          row.dataset.ticker = ticker.code;
+          row.append(element("strong", ticker.code), element("span", table.rsDisplay(ticker.code), "pullback-rs"),
+            element("span", changeLabels[ticker.change] || "—"));
+          rows.append(row);
+        }
       }
-      details.append(summary, rows);
+      if (group.tickers.length) {
+        const tickerHeader = element("div", "", "pullback-ticker-header");
+        for (const [field, label] of [["code","Code"],["rs","RS"],["change","Change"]]) {
+          const cell = element("span", label);
+          cell.dataset.secondarySort = field;
+          tickerHeader.append(cell);
+        }
+        table.attach(tickerHeader, () => tickerSorts.get(sortKey), state => {
+          if (state) tickerSorts.set(sortKey, state);
+          else tickerSorts.delete(sortKey);
+        }, renderTickers);
+        details.append(tickerHeader);
+        refreshTickers.push(() => {
+          if (tickerSorts.get(sortKey)?.field === "rs") renderTickers();
+          else rows.querySelectorAll("[data-ticker]").forEach(row => {
+            row.querySelector(".pullback-rs").textContent = table.rsDisplay(row.dataset.ticker);
+          });
+        });
+      }
+      renderTickers();
+      details.append(rows);
       list.append(details);
     }
   }
   period.addEventListener("change", render);
   allPending.addEventListener("change", render);
+  document.getElementById("app").addEventListener("bf-rs-updated", () => {
+    table.refreshReferenceInfo(panel);
+    refreshTickers.forEach(refresh => refresh());
+  });
   window.BFDashboardData.initializeOnShow([panel], () => window.BFDashboardData.loadPullback(payload => {
     snapshot = payload;
     period.options[1].disabled = !payload.midweek.available && !payload.midweek.date;
     period.value = payload.default_period === "midweek" && !period.options[1].disabled ? "midweek" : "complete";
     render();
-  }), () => list.replaceChildren(element("p", "Comparison unavailable", "watch-subtitle")));
+  }), () => {
+    header.hidden = true;
+    list.replaceChildren(element("p", "Comparison unavailable", "watch-subtitle"));
+  });
 })();
