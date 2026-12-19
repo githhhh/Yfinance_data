@@ -61,15 +61,18 @@
   }
 
   function rsValue(code) {
-    return window.BFIndustryRS?.stockRS(code) ?? null;
+    return window.BFIndustryRS?.stockRS?.(code) ?? null;
   }
 
   function rsDisplay(code) {
-    return window.BFIndustryRS?.stockDisplay(code) ?? "—";
+    const display = window.BFIndustryRS?.stockDisplay?.(code);
+    if (display != null) return display;
+    const value = rsValue(code);
+    return value == null ? "—" : String(value);
   }
 
   function refreshReferenceInfo(panel) {
-    const reference = window.BFIndustryRS?.stockReference();
+    const reference = window.BFIndustryRS?.stockReference?.();
     const node = panel.querySelector("[data-secondary-rs-info]");
     if (!node) return;
     node.textContent = reference?.sourceDate ? "RS · " + reference.sourceDate

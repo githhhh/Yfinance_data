@@ -554,4 +554,8 @@ assert.deepEqual(secondaryCodes(rsOrder("asc")),["ZERO","B","C","A","UNKNOWN","I
 assert.deepEqual(secondaryCodes(authority),["B","UNKNOWN","A","C","ZERO","INVALID"]);
 assert.deepEqual(secondaryCodes(secondary.order([{code:"A10"},{code:"A2"}],
   {field:"code",direction:"asc"},(row,field)=>row[field])),["A2","A10"]);
+secondaryScope.window.BFIndustryRS = {stockRS:code=>code==="A"?98:null};
+assert.equal(secondary.rsDisplay("A"),"98");
+assert.equal(secondary.rsDisplay("B"),"—");
+assert.doesNotThrow(()=>secondary.refreshReferenceInfo({querySelector:()=>({})}));
 console.log("Secondary table numeric/default/missing-value contract passed");

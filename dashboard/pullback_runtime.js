@@ -115,6 +115,7 @@
   period.addEventListener("change", render);
   allPending.addEventListener("change", render);
   document.getElementById("app").addEventListener("bf-rs-updated", () => {
+    if (!snapshot) return;
     table.refreshReferenceInfo(panel);
     refreshTickers.forEach(refresh => refresh());
   });
