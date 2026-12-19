@@ -88,33 +88,37 @@
       </div>
     </section>
   </main>
- <section id="pullback-view" class="watch-layout" data-dashboard-view="pullback" hidden>
+ <section id="pullback-view" class="watch-layout" data-dashboard-view="pullback" data-view="INDUSTRY" hidden>
   <header class="watch-heading">
-   <div><h1>Pullback</h1><p class="watch-subtitle" data-pullback-date></p></div>
+   <div><h1>Pullback</h1><p class="watch-subtitle" data-pullback-date></p><small data-secondary-rs-info></small></div>
    <div class="watch-toolbar"><label class="watch-filter"><span class="pullback-sr-only">Period</span>
     <select data-pullback-period><option value="complete">Complete</option><option value="midweek" disabled>Midweek · Provisional</option></select>
-   </label><label class="watch-filter pullback-all"><input type="checkbox" data-pullback-all>All Pending</label></div>
+   </label><label class="watch-filter pullback-all" data-industry-only><input type="checkbox" data-pullback-all>All Pending</label><button type="button" class="watch-clear" data-pullback-reset data-stock-only hidden>Reset</button><span data-view-switch-slot></span></div>
   </header>
-  <div data-pullback-groups aria-live="polite">Loading Confirm events…</div>
+  <div class="watch-table-wrap pullback-stock-wrap" data-view-stock hidden role="region" aria-label="Pullback stocks" tabindex="0">
+    <table class="watch-table pullback-stock-table"><thead><tr><th data-secondary-sort="code">Code</th><th data-secondary-sort="rs">RS</th><th data-secondary-sort="change">Change</th><th data-secondary-sort="industry">Industry</th></tr></thead><tbody data-pullback-rows></tbody></table>
+  </div>
+  <div class="industry-list" data-industry-list tabindex="0" aria-label="Pullback industries">Loading Confirm events…</div>
  </section>
- <section id="structure-view" class="watch-layout" data-dashboard-view="structure" hidden>
-  <header class="watch-heading"><div><h1>Structure Watch</h1><p id="structure-asof" class="watch-subtitle">Loading observation…</p></div><div id="structure-count" class="watch-count"></div></header>
+ <section id="structure-view" class="watch-layout" data-dashboard-view="structure" data-view="STOCK" hidden>
+  <header class="watch-heading"><div><h1>Structure Watch</h1><p id="structure-asof" class="watch-subtitle">Loading observation…</p><small data-secondary-rs-info></small></div><div id="structure-count" class="watch-count"></div></header>
   <section class="watch-events" aria-label="Current structure focus">
    <button class="watch-event" type="button" data-structure-filter="NEAR_BREAKOUT" aria-pressed="false"><span class="watch-event-label">Awaiting Breakout</span><strong class="watch-event-value" id="structure-near-count">—</strong><span class="watch-event-caption" id="structure-breakout-total">Near Ceiling</span></button>
    <button class="watch-event" type="button" data-structure-filter="AWAITING_POOL_ENTRY" aria-pressed="false"><span class="watch-event-label">Awaiting Entry</span><strong class="watch-event-value" id="structure-entry-count">—</strong></button>
    <button class="watch-event" type="button" data-structure-filter="CEILING_LOST" aria-pressed="false"><span class="watch-event-label">Ceiling Lost</span><strong class="watch-event-value" id="structure-lost-count">—</strong></button>
   </section>
   <div class="watch-toolbar"><span class="watch-title">Current structure · not in BF Pool</span><div class="watch-toolbar-right">
-    <label class="watch-filter">State <select id="structure-state"><option value="DEFAULT">Focus</option><option value="NEAR_BREAKOUT">Near Breakout</option><option value="ALL">All</option><option value="AWAITING_BREAKOUT">Awaiting Breakout</option><option value="AWAITING_POOL_ENTRY">Awaiting Pool Entry</option><option value="CEILING_LOST">Ceiling Lost</option><option value="TREND_ENDED">Trend Ended</option><option value="STRUCTURE_UNAVAILABLE">Unavailable</option></select></label>
+    <label class="watch-filter">State <select id="structure-state"><option value="DEFAULT">Focus</option><option value="NEAR_BREAKOUT">Near Breakout</option><option value="ALL">All</option><option value="AWAITING_BREAKOUT">Awaiting Breakout</option><option value="AWAITING_POOL_ENTRY">Awaiting Pool Entry</option><option value="CEILING_LOST">Ceiling Lost</option><option value="TREND_ENDED">Trend Ended</option><option value="STRUCTURE_UNAVAILABLE">Unavailable</option></select></label><button type="button" class="watch-clear" id="structure-reset" data-stock-only hidden>Reset</button><span data-view-switch-slot></span>
   </div></div>
   <div id="structure-summary" class="watch-subtitle"></div>
   <section id="structure-detail" class="watch-selected" aria-label="Selected current structure"></section>
-  <div class="watch-table-wrap" id="structure-list-shell" role="region" aria-label="Structure Watch observations" tabindex="0">
-    <table class="watch-table"><thead><tr><th>Code</th><th>State / Event</th><th>Ceiling</th><th>Vs</th></tr></thead><tbody id="structure-rows"></tbody></table>
+  <div class="watch-table-wrap" id="structure-list-shell" data-view-stock role="region" aria-label="Structure Watch observations" tabindex="0">
+    <table class="watch-table"><thead><tr><th data-secondary-sort="code">Code</th><th data-secondary-sort="rs">RS</th><th data-secondary-sort="state">State / Event</th><th data-secondary-sort="ceiling">Ceiling</th><th data-secondary-sort="vs">Vs</th></tr></thead><tbody id="structure-rows"></tbody></table>
   </div>
+  <div class="industry-list" data-industry-list tabindex="0" aria-label="Structure industries" hidden></div>
  </section>
- <section id="exit-view" class="watch-layout" data-dashboard-view="exit" hidden>
- <header class="watch-heading"><div><h1>Exit Watch</h1><p id="asof" class="watch-subtitle">Loading observation…</p></div><div id="count" class="watch-count"></div></header>
+ <section id="exit-view" class="watch-layout" data-dashboard-view="exit" data-view="STOCK" hidden>
+ <header class="watch-heading"><div><h1>Exit Watch</h1><p id="asof" class="watch-subtitle">Loading observation…</p><small data-secondary-rs-info></small></div><div id="count" class="watch-count"></div></header>
  <section class="watch-events" aria-label="New confirmed events this snapshot">
   <button class="watch-event" type="button" id="confirmed" data-event-filter="PENDING_CONFIRMED" aria-pressed="false"><span class="watch-event-label">Pending Confirmed</span><strong class="watch-event-value" id="confirmed-count">—</strong><span class="watch-event-caption">Native first-confirmation path · after Lost</span></button>
   <button class="watch-event" type="button" id="reclaimed" data-event-filter="CEILING_RECLAIMED" aria-pressed="false"><span class="watch-event-label">Ceiling Reclaimed</span><strong class="watch-event-value" id="reclaimed-count">—</strong><span class="watch-event-caption">Native first-confirmation path · this snapshot</span></button>
@@ -122,12 +126,13 @@
  <div class="watch-toolbar"><span class="watch-title" id="list-title">Observation</span><div class="watch-toolbar-right">
   <label class="watch-filter">Period <select id="period"><option value="complete">Complete</option><option value="midweek" disabled>Midweek</option></select></label>
   <label class="watch-filter">Exit <select id="reason"><option value="ALL">All</option><option>CEILING</option><option>MA_DEATH_CROSS</option><option>MA_IPO</option><option>MA</option><option>NO_CEILING</option><option>UNVERIFIED</option></select></label>
-  <button class="watch-clear" type="button" id="clear" hidden>All events</button>
+  <button class="watch-clear" type="button" id="clear" hidden>All events</button><button type="button" class="watch-clear" id="exit-reset" data-stock-only hidden>Reset</button><span data-view-switch-slot></span>
  </div></div>
  <section class="watch-selected" id="selected" aria-label="Selected observation"><div class="watch-empty-selected">Select a ticker to inspect the original Ceiling and observed event path.</div></section>
- <div class="watch-table-wrap" id="list-shell" role="region" aria-label="Exit Watch observations" tabindex="0">
-  <table class="watch-table"><thead><tr><th>Code</th><th>Observation</th><th>Vs Old</th><th>Weeks</th><th>Exit reason</th></tr></thead><tbody id="rows"></tbody></table>
+ <div class="watch-table-wrap" id="list-shell" data-view-stock role="region" aria-label="Exit Watch observations" tabindex="0">
+  <table class="watch-table"><thead><tr><th data-secondary-sort="code">Code</th><th data-secondary-sort="rs">RS</th><th data-secondary-sort="observation">Observation</th><th data-secondary-sort="vs">Vs Old</th><th data-secondary-sort="weeks">Weeks</th><th data-secondary-sort="reason">Exit reason</th></tr></thead><tbody id="rows"></tbody></table>
  </div>
+ <div class="industry-list" data-industry-list tabindex="0" aria-label="Exit Watch industries" hidden></div>
  </section>
   <nav class="dashboard-dock" aria-label="Dashboard views">
     <button type="button" class="dock-handle" aria-label="Show navigation" aria-expanded="false" aria-controls="dock-items"><span></span></button>
@@ -149,6 +154,8 @@
   <noscript>This review dashboard requires JavaScript.</noscript>
   <script src="./dashboard_data.js" defer></script>
   <script src="./navigation_runtime.js" defer></script>
+  <script src="./review_views.js" defer></script>
+  <script src="./secondary_table.js" defer></script>
   <script src="./watch_runtime.js" defer></script>
   <script src="./pullback_runtime.js" defer></script>
   <script src="./app.js" defer></script>

@@ -308,8 +308,8 @@ async function ready() {
           industryRS: () => 92, stockRS: code => ({ BONLY: 99, AWEEK: 96, BELOWOUT: 93, NEAR: 90 })[code],
         };
       });
-      await page.locator('[data-action="toggle-view"]').click();
-      const toggle = page.locator(".industry-group-toggle").first();
+      await page.locator('#app [data-action="toggle-view"]').click();
+      const toggle = page.locator("#app .industry-group-toggle").first();
       await toggle.waitFor();
       const alignment = async () => toggle.evaluate(button => {
         const bounds = selector => button.querySelector(selector).getBoundingClientRect();
@@ -334,19 +334,19 @@ async function ready() {
         `Expanded Industry arrow/name must share a center line at ${viewport.width}px (delta=${openAlignment.centerDelta})`);
       assert(Math.abs(openAlignment.arrowOffset - closedAlignment.arrowOffset) <= 1,
         `Industry title must not jump when expanding at ${viewport.width}px`);
-      const industryPulse = page.locator(".industry-group-pulse").first();
+      const industryPulse = page.locator("#app .industry-group-pulse").first();
       assert((await industryPulse.innerText()).includes("Actionable"), "Industry shows verified actionable concentration");
       assert((await industryPulse.innerText()).includes("Changed"), "Industry shows active review concentration");
-      assert(await page.locator('.industry-stock-table tbody tr[data-code]').count() >= 2);
+      assert(await page.locator('#app .industry-stock-table tbody tr[data-code]').count() >= 2);
       // At <=760px all inactive BP status lines are CSS-hidden. The Industry
       // row must tag exactly one active source, otherwise dual-BP status
       // becomes entirely invisible while the rest of the row is present.
-      const dualIndustry = page.locator('.industry-stock-table tbody tr[data-code="BONLY"]');
+      const dualIndustry = page.locator('#app .industry-stock-table tbody tr[data-code="BONLY"]');
       const dualStatus = dualIndustry.locator(".bp-status-line.is-active .status-text");
       assert.equal(await dualStatus.count(), 1, "Industry dual-BP row must designate one visible status");
       assert(await dualStatus.isVisible(), `Industry dual-BP status is visible at ${viewport.width}px`);
       for (const outCode of ["AWEEK", "BELOWOUT"]) {
-        const industryOut = page.locator(`.industry-stock-table tbody tr[data-code="${outCode}"]`);
+        const industryOut = page.locator(`#app .industry-stock-table tbody tr[data-code="${outCode}"]`);
         const cell = industryOut.locator("td:nth-child(3)");
         const cellRect = await cell.boundingBox();
         const labelRect = await cell.locator(".status-stack .status-text").boundingBox();
@@ -373,36 +373,36 @@ async function ready() {
       // The earlier view can have expanded a stale/unclassified group
       // before the synthetic RS source was installed. Expand the actual
       // newly resolved Software group after the reference refresh.
-      const softwareToggle = page.locator('.industry-group-toggle[data-industry="Software"]');
+      const softwareToggle = page.locator('#app .industry-group-toggle[data-industry="Software"]');
       assert.equal(await softwareToggle.count(), 1, "Refreshed Industry groups have their real labels");
       if ((await softwareToggle.getAttribute("aria-expanded")) !== "true") await softwareToggle.click();
-      const industryShell = page.locator("[data-industry-list]");
+      const industryShell = page.locator("#app [data-industry-list]");
       assert(await industryShell.locator('.industry-group-body:not([hidden]) tbody tr[data-code]').count() > 0,
         "Keyboard test requires visible stock rows in the expanded group");
       assert(await industryShell.locator('.industry-group-body[hidden] tbody tr[data-code]').count() > 0,
         "Keyboard test requires an additional collapsed industry group");
       await industryShell.focus();
       await page.keyboard.press("ArrowUp");
-      const lastVisible = page.locator(".industry-stock-table tbody tr.selected");
+      const lastVisible = page.locator("#app .industry-stock-table tbody tr.selected");
       assert.equal(await lastVisible.count(), 1, "ArrowUp selects one visible industry ticker");
       assert(await lastVisible.isVisible(), "Keyboard may not select a collapsed group row");
       const originalCode = await lastVisible.getAttribute("data-code");
       await page.keyboard.press("ArrowDown");
-      assert.equal(await page.locator(".industry-stock-table tbody tr.selected").getAttribute("data-code"), originalCode,
+      assert.equal(await page.locator("#app .industry-stock-table tbody tr.selected").getAttribute("data-code"), originalCode,
         "ArrowDown at the last visible ticker cannot deselect the row");
       await page.locator('[data-action="quick"][data-field="change"][data-value="ENTERED_BUY_ZONE"]').click();
-      assert((await page.locator(".industry-group-pulse").first().innerText()).includes("1 Vs Weekend"),
+      assert((await page.locator("#app .industry-group-pulse").first().innerText()).includes("1 Vs Weekend"),
         "What Changed industry concentration must match the cumulative Weekend quick group");
-      const quickA = page.locator('.industry-stock-table tbody tr[data-code="AWEEK"] td').first();
+      const quickA = page.locator('#app .industry-stock-table tbody tr[data-code="AWEEK"] td').first();
       assert((await quickA.count()) === 1);
-      assert.equal(await page.locator('.industry-stock-table tbody tr[data-code="REVERTZONE"]').count(), 0,
+      assert.equal(await page.locator('#app .industry-stock-table tbody tr[data-code="REVERTZONE"]').count(), 0,
         "A latest re-entry matching the fixed Weekend zone must not leak into cumulative What Changed");
       assert(!(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2)),
         "Weekend quick group cannot cause Industry overflow");
       // Verify unified navigation over the existing, already-filtered Industry view.
-      const currentGroup = await page.locator(".industry-group-toggle").first().getAttribute("data-industry");
+      const currentGroup = await page.locator("#app .industry-group-toggle").first().getAttribute("data-industry");
       const beforeView = await page.locator(".results-section").getAttribute("data-view");
-      const beforeRows = await page.locator(".industry-stock-table tbody tr[data-code]").count();
+      const beforeRows = await page.locator("#app .industry-stock-table tbody tr[data-code]").count();
       const beforeLayout = await page.locator("#app").boundingBox();
       const clickDock = async key => {
         if (viewport.width > 760) await page.locator(".dock-handle").hover();
@@ -424,8 +424,8 @@ async function ready() {
       await page.locator('#rows tr[data-code="RETURNED"]').click();
       await page.locator('#exit-view a[data-dashboard-link="pool"]:visible').click();
       assert.equal(await page.locator(".results-section").getAttribute("data-view"), beforeView);
-      assert.equal(await page.locator(".industry-stock-table tbody tr[data-code]").count(), beforeRows);
-      assert.equal(await page.locator(".industry-group-toggle").first().getAttribute("data-industry"), currentGroup);
+      assert.equal(await page.locator("#app .industry-stock-table tbody tr[data-code]").count(), beforeRows);
+      assert.equal(await page.locator("#app .industry-group-toggle").first().getAttribute("data-industry"), currentGroup);
       assert.equal(await page.evaluate(() => window.__dockTestSession), true, "Internal link must not reload");
       await clickDock("structure");
       await clickDock("pool");
@@ -509,10 +509,12 @@ async function ready() {
       assert.equal(watchRequests,1);
       await Promise.all([page.waitForResponse(r=>r.url().endsWith("/pool_exit_watch.json")),clickDock("structure")]);
       await page.waitForFunction(()=>document.querySelector("#structure-asof").textContent.includes("EMPTY"));
+      await page.waitForFunction(()=>window.BFIndustryRS.status()==="ready");
+      assert.equal(rsRequests,1,"Successful secondary view may initialize shared RS without Pool");
       assert.equal(await page.locator('#rows tr[data-code="RECOVERED"]').count(),1);
       await clickDock("pool");
       await page.waitForFunction(()=>document.querySelector(".error-card")?.textContent.includes("incomplete"));
-      assert.equal(rsRequests,0);
+      assert.equal(rsRequests,1);
       await clickDock("exit");
       assert.equal(await page.locator('#period option[value="midweek"]').evaluate(option=>option.disabled),false);
       await page.locator("#period").selectOption("midweek");
@@ -525,18 +527,18 @@ async function ready() {
       await Promise.all([page.waitForResponse(r=>r.url().endsWith("/data/dashboard.json")),clickDock("pool")]);
       await page.waitForFunction(()=>document.querySelector(".error-card")?.textContent.includes("incomplete"));
       assert.equal(poolRequests,3,"Null rows must fail closed");
-      assert.equal(rsRequests,0);
+      assert.equal(rsRequests,1);
       await clickDock("exit");
       await clickDock("pool");
       await page.waitForFunction(()=>document.querySelector(".error-card")?.textContent.includes("map"));
       assert.equal(poolRequests,4,"An otherwise parseable payload can fail first render");
-      assert.equal(rsRequests,0,"Render failure must not release the RS consumer");
+      assert.equal(rsRequests,1,"Pool render failure must not restart the shared RS source");
       await clickDock("structure");
       await clickDock("pool");
       await page.locator(".review-section").waitFor();
       await page.waitForFunction(()=>window.BFIndustryRS.status()==="ready");
       assert.equal(poolRequests,5,"Pool HTTP, malformed payload and render failures must be retryable and deduplicated");
-      assert.equal(rsRequests,1,"RS initializes once after Pool recovers");
+      assert.equal(rsRequests,1,"Pool recovery reuses the shared RS source");
       await assertDock();
       await clickDock("exit");
       assert.equal(await page.locator("#period").inputValue(),"midweek");
@@ -568,33 +570,33 @@ async function ready() {
       assert.equal(await page.locator(".selected-strip").isVisible(),true);
 
       // Industry independently follows the same breakpoint/visibility lifecycle.
-      await page.locator('[data-action="toggle-view"]').click();
-      await page.locator(".industry-group-toggle").first().click();
-      const industry = page.locator(".industry-stock-table tbody tr[data-code]:visible").first();
+      await page.locator('#app [data-action="toggle-view"]').click();
+      await page.locator("#app .industry-group-toggle").first().click();
+      const industry = page.locator("#app .industry-stock-table tbody tr[data-code]:visible").first();
       const industryCode = await industry.getAttribute("data-code");
       await industry.click();
       await clickDock("structure");
       await page.setViewportSize({width:390,height:844});
       await clickDock("pool");
-      assert.equal(await page.locator(".industry-stock-table tr.selected").getAttribute("data-code"),industryCode);
-      assert.equal(await page.locator(".industry-detail-row").isVisible(),true);
-      assert.equal(await page.locator(".industry-group-toggle").first().getAttribute("aria-expanded"),"true");
+      assert.equal(await page.locator("#app .industry-stock-table tr.selected").getAttribute("data-code"),industryCode);
+      assert.equal(await page.locator("#app .industry-detail-row").isVisible(),true);
+      assert.equal(await page.locator("#app .industry-group-toggle").first().getAttribute("aria-expanded"),"true");
       // Resize while Pool is visible as well; do not fetch or recreate a view.
       await page.setViewportSize({width:844,height:390});
-      await page.waitForFunction(()=>!document.querySelector(".industry-detail-row"));
-      assert.equal(await page.locator(".industry-stock-table tr.selected").getAttribute("data-code"),industryCode);
+      await page.waitForFunction(()=>!document.querySelector("#app .industry-detail-row"));
+      assert.equal(await page.locator("#app .industry-stock-table tr.selected").getAttribute("data-code"),industryCode);
       assert.equal(await page.locator(".selected-strip").isVisible(),true);
 
       // Both retained mobile detail rows must resolve their own ticker, even
       // when the other pane is hidden, not the shared overview's selection.
       await page.setViewportSize({width:390,height:844});
-      await page.locator('[data-action="toggle-view"]').click();
+      await page.locator('#app [data-action="toggle-view"]').click();
       const selectCode = async (selector, code) => {
         const row = page.locator(selector + ' tr[data-code="' + code + '"]');
         if (!(await row.getAttribute("class") || "").split(" ").includes("selected")) await row.click();
       };
       const stockRef = ".mobile-detail-row [data-mobile-rs-reference]";
-      const industryRef = ".industry-detail-row [data-mobile-rs-reference]";
+      const industryRef = "#app .industry-detail-row [data-mobile-rs-reference]";
       const overviewRef = ".selected-strip .selected-rs .selected-value";
       const assertRS = async (selector, expected) => {
         await page.waitForFunction(({selector,expected}) =>
@@ -604,27 +606,27 @@ async function ready() {
       const bRS = "98 1M 97 · 3M 96 · 6M 95";
       await selectCode(".review-table", "AWEEK");
       await assertRS(stockRef, aRS);
-      await page.locator('[data-action="toggle-view"]').click();
-      await selectCode(".industry-stock-table", "BONLY");
+      await page.locator('#app [data-action="toggle-view"]').click();
+      await selectCode("#app .industry-stock-table", "BONLY");
       await assertRS(industryRef, bRS);
       await assertRS(stockRef, aRS);
       await assertRS(overviewRef, bRS);
-      await page.locator('[data-action="toggle-view"]').click();
+      await page.locator('#app [data-action="toggle-view"]').click();
       await assertRS(stockRef, aRS);
       await assertRS(industryRef, bRS);
       await assertRS(overviewRef, aRS);
       await clickDock("exit");
       await clickDock("pool");
       await assertRS(stockRef, aRS);
-      await page.locator('[data-action="toggle-view"]').click();
+      await page.locator('#app [data-action="toggle-view"]').click();
       await assertRS(industryRef, bRS);
       // Missing RS must not inherit the other pane's rating.
-      await selectCode(".industry-stock-table", "BELOWOUT");
+      await selectCode("#app .industry-stock-table", "BELOWOUT");
       await assertRS(industryRef, "N/A");
       await assertRS(stockRef, aRS);
       await assertRS(overviewRef, "N/A");
-      await page.locator('.industry-stock-table tr[data-code="BELOWOUT"]').click();
-      assert.equal(await page.locator(".industry-detail-row").count(),0);
+      await page.locator('#app .industry-stock-table tr[data-code="BELOWOUT"]').click();
+      assert.equal(await page.locator("#app .industry-detail-row").count(),0);
       await assertRS(stockRef, aRS);
       assert.equal(poolRequests,5);
       assert.equal(watchRequests,2);
@@ -635,6 +637,7 @@ async function ready() {
       // A valid unavailable snapshot is a successful fetch, not a network error.
       const unavailable = await browser.newPage({viewport:{width:844,height:390},hasTouch:true,isMobile:true});
       let unavailableRequests=0;
+      await unavailable.route("**/repos/Fred6725/rs-log/commits?**", route => route.fulfill({status:503}));
       await unavailable.route("**/data/pool_exit_watch.json", route => {
         unavailableRequests++;
         return route.fulfill({json:{available:false,dates:{},complete:[],midweek:[],
@@ -708,16 +711,16 @@ async function ready() {
     assert.equal(rsRequests,1);
     await scrollToEnd("[data-table-shell]");
     await assertDetailClear(".mobile-detail-row");
-    await page.locator('[data-action="toggle-view"]').click();
-    await page.locator(".industry-group-toggle").first().click();
-    await scrollToEnd("[data-industry-list]");
-    await page.locator(".industry-stock-table tbody tr[data-code]").last().click();
-    await scrollToEnd("[data-industry-list]");
-    await assertDetailClear(".industry-detail-row");
+    await page.locator('#app [data-action="toggle-view"]').click();
+    await page.locator("#app .industry-group-toggle").first().click();
+    await scrollToEnd("#app [data-industry-list]");
+    await page.locator("#app .industry-stock-table tbody tr[data-code]").last().click();
+    await scrollToEnd("#app [data-industry-list]");
+    await assertDetailClear("#app .industry-detail-row");
     await page.locator("#view-structure").click();
     await page.locator("#view-pool").click();
-    assert.equal(await page.locator(".industry-group-toggle").first().getAttribute("aria-expanded"),"true");
-    assert.equal(await page.locator(".industry-detail-row").count(),1);
+    assert.equal(await page.locator("#app .industry-group-toggle").first().getAttribute("aria-expanded"),"true");
+    assert.equal(await page.locator("#app .industry-detail-row").count(),1);
     await page.close();
   } finally { await browser.close(); }
   console.log("1680/1360/1024 desktop + 320/350/390/430/760px browser status-layout smoke passed");

@@ -2,6 +2,7 @@
   "use strict";
 
   const app = document.getElementById("app");
+  const views = window.BFReviewViews;
   const WATCH_STAGE = "NEAR_BREAKOUT";
   const ENTRY_STATUS_ORDER = ["ACTIONABLE", "UNCONFIRMED", "BELOW_TRIGGER", "EXTENDED"];
   const REVIEW_STATE_ORDER = [WATCH_STAGE, ...ENTRY_STATUS_ORDER];
@@ -762,15 +763,7 @@
 
   // Industry RS is display-only. The authoritative Review filters always run first.
   function industryGroups(rows) {
-    const provider = window.BFIndustryRS;
-    const grouped = new Map();
-    for (const row of rows) {
-      const industry = provider?.industryForCode(row.code) || "Unclassified";
-      if (!grouped.has(industry)) grouped.set(industry, { name: industry, rs: provider?.industryRS(industry) ?? null, rows: [] });
-      grouped.get(industry).rows.push(row);
-    }
-    const rank = (value) => value === null || value === undefined ? -1 : value;
-    for (const group of grouped.values()) {
+    return views.groupRows(rows, group => {
       // Aggregates reflect the exact currently filtered ticker population.
       group.actionable = group.rows.filter((row) => eligibleSources(row).some((source) =>
         contextMatch(row, source) &&
@@ -785,14 +778,8 @@
           source === "B" && bool(row.review_b_has_value_change)
         )
       )).length;
-      group.rows.sort((a, b) => {
-        const delta = rank(provider?.stockRS(b.code)) - rank(provider?.stockRS(a.code));
-        return delta || String(a.code).localeCompare(String(b.code));
-      });
-    }
-    return [...grouped.values()].sort((a, b) => (
-      rank(b.rs) - rank(a.rs) || a.name.localeCompare(b.name)
-    ));
+      return group;
+    });
   }
 
   function reviewIndustry(row) {
@@ -805,14 +792,9 @@
   }
 
   function industryHtml(rows) {
-    if (!rows.length) return '<div class="industry-list" data-industry-list tabindex="0" aria-label="Industry review results"><div class="no-results">No matching records.</div></div>';
     const provider = window.BFIndustryRS;
-    const loading = !provider || provider.status() === "loading";
-    if (loading) return '<div class="industry-list" data-industry-list tabindex="0" aria-label="Industry review results"><div class="industry-notice" role="status">Loading rs-log industry reference…</div></div>';
     const groups = industryGroups(rows);
     const changedLabel = currentHasComparison() && state.change !== "ALL" ? "Vs Weekend" : "Changed";
-    const message = loading ? "Loading rs-log industry reference…" :
-      provider.status() !== "ready" ? "Industry RS unavailable · showing available stock classifications." : "";
     const codeRow = (row) => {
       const code = esc(row.code);
       const rs = provider?.stockRS(row.code);
@@ -832,35 +814,16 @@
         : "";
       return main + detail;
     };
-    return `<div class="industry-list" data-industry-list tabindex="0" aria-label="Industry review results">
-      ${message ? `<div class="industry-notice" role="status">${esc(message)}</div>` : ""}
-      ${groups.map((group) => {
-        const opened = state.expandedIndustries.has(group.name);
-        const rs = group.rs === null ? "N/A" : String(group.rs);
-        return `<section class="industry-group">
-          <button type="button" class="industry-group-toggle" data-action="toggle-industry" data-industry="${esc(group.name)}" aria-expanded="${opened}">
-            <span class="industry-group-main">
-              <span class="industry-group-line"><span class="industry-title"><svg class="industry-chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="industry-name" title="${esc(group.name)}">${esc(group.name)}</span></span><span class="industry-group-metrics"><span class="industry-group-rs">RS <strong>${esc(rs)}</strong></span><span class="industry-group-count">${group.rows.length} ${group.rows.length === 1 ? "stock" : "stocks"}</span><span class="industry-group-pulse">${group.actionable} Actionable · ${group.changed} ${changedLabel}</span></span></span>
-              <span class="industry-top3" ${opened ? "hidden" : ""}>${group.rows.slice(0, 3).map((row) => {
-                const value = provider?.stockRS(row.code);
-                return `<span class="industry-chip">${esc(row.code)} <small>${value === null || value === undefined ? "N/A" : esc(String(value))}</small></span>`;
-              }).join("")}</span>
-            </span>
-          </button>
-          <div class="industry-group-body" ${opened ? "" : "hidden"}><table class="industry-stock-table" aria-label="${esc(group.name)} stocks">
-            <thead><tr><th>CODE</th><th>RS</th><th>STATUS</th><th>VS REF</th></tr></thead>
-            <tbody>${group.rows.map(codeRow).join("")}</tbody>
-          </table></div>
-        </section>`;
-      }).join("")}
-    </div>`;
+    return views.industryHtml({
+      groups, expanded:state.expandedIndustries, columns:["CODE","RS","STATUS","VS REF"],
+      rowHtml:codeRow, metricsHtml:group => views.countHtml(group)
+        + `<span class="industry-group-pulse">${group.actionable} Actionable · ${group.changed} ${changedLabel}</span>`,
+      ...views.referencePresentation(rows.length>0),
+    });
   }
 
   function rememberViewScroll() {
-    if (!state) return;
-    const shell = app.querySelector(state.view === "STOCK" ? "[data-table-shell]" : "[data-industry-list]");
-    if (shell) state.viewScroll[state.view] = shell.scrollTop;
-
+    if (state) views.rememberScroll(app,state);
   }
 
   function resultsHtml(rows, sortedLabel) {
@@ -872,9 +835,7 @@
         <div class="results-toolbar">
           <div class="results-summary">${rows.length} Results</div>
           <div class="results-order-slot"></div>
-          <button type="button" class="view-switch" data-action="toggle-view" aria-label="Switch to ${state.view === "STOCK" ? "Industry" : "Stock"} view" title="Switch to ${state.view === "STOCK" ? "Industry" : "Stock"} view">
-            <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14M5 2v6M13 10v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>${state.view === "STOCK" ? "Stock" : "Industry"}</span>
-          </button>
+          ${views.buttonHtml(state.view)}
           <button class="copy-button" data-action="copy-codes" aria-label="Copy ${rows.length} visible codes" title="Copy visible codes">Copy ${rows.length} Codes</button>
           <button class="mobile-filter-button" data-action="toggle-filters" data-count="${activeFilters || ""}" aria-expanded="${state.filtersExpanded}" aria-label="More Filters${activeFilters ? `, ${activeFilters} active` : ""}" title="More Filters">Filters${activeFilters ? ` · ${activeFilters}` : ""}</button>
         </div>
@@ -1131,22 +1092,7 @@
       const replacement = template.content.firstElementChild;
       if (replacement) strip.replaceWith(replacement);
     }
-    app.querySelectorAll(".industry-stock-table tbody tr[data-code]").forEach((row) => {
-      const selected = String(row.dataset.code) === String(selectedCode);
-      row.classList.toggle("selected", selected);
-      row.setAttribute("aria-expanded", isMobileReview() && selected ? "true" : "false");
-    });
-    app.querySelectorAll(".industry-detail-row").forEach((detail) => detail.remove());
-    if (!selectedRow || !isMobileReview()) return;
-    const mainRow = app.querySelector(`.industry-stock-table tbody tr[data-code="${CSS.escape(String(selectedCode))}"]`);
-    if (!mainRow) return;
-    const detail = document.createElement("tr");
-    detail.className = "industry-detail-row";
-    const cell = document.createElement("td");
-    cell.colSpan = 4;
-    cell.innerHTML = mobileDetailHtml(selectedRow);
-    detail.appendChild(cell);
-    mainRow.insertAdjacentElement("afterend", detail);
+    views.updateIndustrySelection(app, selectedCode, selectedRow && isMobileReview() ? mobileDetailHtml(selectedRow) : null);
   }
 
   function tableHtml(rows) {
@@ -1235,19 +1181,7 @@
   function switchReviewView(rows) {
     const section = app.querySelector(".results-section");
     if (!section) return;
-    section.dataset.view = state.view;
-    const stock = section.querySelector(".table-shell");
-    const industry = section.querySelector("[data-industry-list]");
-    if (stock) stock.hidden = state.view !== "STOCK";
-    if (industry) industry.hidden = state.view !== "INDUSTRY";
-    const toggle = section.querySelector('[data-action="toggle-view"]');
-    if (toggle) {
-      const next = state.view === "STOCK" ? "Industry" : "Stock";
-      const label = toggle.querySelector("span");
-      if (label) label.textContent = state.view === "STOCK" ? "Stock" : "Industry";
-      toggle.setAttribute("aria-label", "Switch to " + next + " view");
-      toggle.title = "Switch to " + next + " view";
-    }
+    views.toggleView(section,state);
     const selection = state.view === "STOCK" ? state.selected : state.industrySelected;
     const code = selection[state.period];
     const selectedRow = rows.find((row) => String(row.code) === String(code)) || null;
@@ -1258,26 +1192,11 @@
       const replacement = template.content.firstElementChild;
       if (replacement) strip.replaceWith(replacement);
     }
-    const active = state.view === "STOCK" ? stock : industry;
-    if (active) active.scrollTop = state.viewScroll[state.view];
     if (state.view === "INDUSTRY" && state.industrySelected[state.period]) {
       renderIndustrySelection(rows);
     } else if (state.view === "STOCK" && state.selected[state.period]) {
       renderMobileDetail(rows);
     }
-  }
-
-  function toggleIndustryCard(button) {
-    const name = button.dataset.industry;
-    const expanded = button.getAttribute("aria-expanded") !== "true";
-    if (expanded) state.expandedIndustries.add(name);
-    else state.expandedIndustries.delete(name);
-    button.setAttribute("aria-expanded", String(expanded));
-    const card = button.closest(".industry-group");
-    const preview = card?.querySelector(".industry-top3");
-    const detail = card?.querySelector(".industry-group-body");
-    if (preview) preview.hidden = expanded;
-    if (detail) detail.hidden = !expanded;
   }
 
   // A source refresh replaces only the industry data pane, never the entire Dashboard.
@@ -1289,15 +1208,8 @@
     const prior = app.querySelector("[data-industry-list]");
     if (!prior) return;
     const rows = sortRows(filterRows(rowsForPeriod())).rows;
-    const template = document.createElement("template");
-    template.innerHTML = industryHtml(rows).trim();
-    const replacement = template.content.firstElementChild;
-    if (!replacement) return;
-    replacement.hidden = state.view !== "INDUSTRY";
-    const position = prior.scrollTop;
-    prior.replaceWith(replacement);
-    replacement.scrollTop = position;
-    bindIndustryEvents(rows);
+    views.replaceIndustry(app,industryHtml(rows),state,
+      code=>selectIndustryCode(rows,code),()=>state.industrySelected[state.period]);
   }
 
   function render() {
@@ -1321,41 +1233,15 @@
     renderedMobile = isMobileReview();
   }
 
+  function selectIndustryCode(currentRows,code) {
+    state.industrySelected[state.period] =
+      String(state.industrySelected[state.period]) === String(code) ? null : code;
+    renderIndustrySelection(currentRows);
+  }
+
   function bindIndustryEvents(currentRows) {
-    app.querySelectorAll('.industry-group-toggle').forEach((button) => {
-      button.addEventListener("click", () => toggleIndustryCard(button));
-    });
-    app.querySelectorAll(".industry-stock-table tbody tr[data-code]").forEach((row) => {
-      row.addEventListener("click", () => {
-        const code = row.dataset.code;
-        state.industrySelected[state.period] =
-          String(state.industrySelected[state.period]) === String(code) ? null : code;
-        renderIndustrySelection(currentRows);
-      });
-    });
-    const industryShell = app.querySelector("[data-industry-list]");
-    if (industryShell) industryShell.addEventListener("keydown", (event) => {
-      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-      // Collapsed group rows remain mounted in the DOM but are not reviewable.
-      const visibleRows = [...industryShell.querySelectorAll(".industry-stock-table tbody tr[data-code]")]
-        .filter((row) => !row.closest(".industry-group-body")?.hidden);
-      if (!visibleRows.length) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const current = state.industrySelected[state.period];
-      let index = visibleRows.findIndex((row) => row.dataset.code === current);
-      if (index < 0) index = event.key === "ArrowDown" ? -1 : visibleRows.length;
-      index = Math.min(visibleRows.length - 1, Math.max(0, index + (event.key === "ArrowDown" ? 1 : -1)));
-      const target = visibleRows[index];
-      // Clicking the current row toggles selection off; arrow-key clamping
-      // at either boundary must instead leave the selection in place.
-      if (target.dataset.code !== current) target.click();
-      // Scroll the industry container only; never move the entire Review page.
-      const shellRect = industryShell.getBoundingClientRect();
-      const rowRect = target.getBoundingClientRect();
-      if (rowRect.top < shellRect.top) industryShell.scrollTop += rowRect.top - shellRect.top;
-      else if (rowRect.bottom > shellRect.bottom) industryShell.scrollTop += rowRect.bottom - shellRect.bottom;
-    });
+    views.bindIndustryEvents(app.querySelector("[data-industry-list]"), state.expandedIndustries,
+      code=>selectIndustryCode(currentRows,code),()=>state.industrySelected[state.period]);
   }
 
   function bindEvents(currentRows = []) {
@@ -1388,8 +1274,6 @@
           resetAdvanced();
           render();
         } else if (action === "toggle-view") {
-          rememberViewScroll();
-          state.view = state.view === "STOCK" ? "INDUSTRY" : "STOCK";
           switchReviewView(currentRows);
 
         } else if (action === "copy-codes") {

@@ -137,7 +137,20 @@ const waitForServer = async () => {
     for(const width of [1680,1360,1024,760,430,390,350,320]){
       const page=await browser.newPage({viewport:{width,height:844}});
       const errors=[];page.on("pageerror",error=>errors.push(String(error)));
-      let watchRequests=0, poolRequests=0;
+      let watchRequests=0, poolRequests=0, rsRequests=0;
+      let releaseRS;
+      const rsGate=new Promise(resolve=>{releaseRS=resolve});
+      await page.route("**/repos/Fred6725/rs-log/commits?**",async route=>{
+        rsRequests++;
+        await rsGate;
+        return route.fulfill({json:[{sha:"watch-rs",commit:{committer:{date:"2026-11-10T00:00:00Z"}}}]});
+      });
+      await page.route("**/rs-log/watch-rs/output/rs_stocks.csv",route=>route.fulfill({
+        body:"Ticker,Percentile,1M_RS_Percentile,3M_RS_Percentile,6M_RS_Percentile,Industry\nCONFIRM,90,90,90,90,Software\nDUAL,25,25,25,25,Software\nENDED,99,99,99,99,Software\nNEAR,7,7,7,7,Software\nWAIT,85,85,85,85,Software\nNOOBS,,90,90,90,Software"
+      }));
+      await page.route("**/rs-log/watch-rs/output/rs_industries.csv",route=>route.fulfill({
+        body:'Industry,Percentile,Tickers\nSoftware,80,"CONFIRM,DUAL,ENDED,NEAR,WAIT"'
+      }));
       page.on("request",r=>{ if(r.url().endsWith("/data/dashboard.json"))poolRequests++; });
       await page.route("**/data/pool_exit_watch.json",route=>{watchRequests++;return route.fulfill({
         status:200,contentType:"application/json",
@@ -151,10 +164,59 @@ const waitForServer = async () => {
               {code:"END",state:"TREND_ENDED",default_visible:false,current_events:[]}
             ]}})
       });});
-      await page.goto("http://127.0.0.1:8766/pool-exit-watch.html",{waitUntil:"networkidle"});
-      assert(page.url().endsWith("/index.html#exit"));
+      await page.goto("http://127.0.0.1:8766/pool-exit-watch.html",{waitUntil:"domcontentloaded"});
+      await page.waitForURL("**/index.html#exit");
+      await page.locator('#rows tr[data-code="CONFIRM"]').waitFor();
       assert.equal(poolRequests,0,"Direct Watch entry must not initialize Pool");
       assert.equal(await page.locator("#rows tr[data-code]").count(),17);
+      const order=()=>page.locator("#rows tr[data-code]").evaluateAll(nodes=>nodes.map(n=>n.dataset.code));
+      const systemOrder=await order();
+      const exitRS=page.locator('#exit-view th[data-secondary-sort="rs"] button');
+      assert.equal(await page.locator('#rows tr[data-code="CONFIRM"] .watch-rs').textContent(),"—");
+      await exitRS.click();
+      assert.deepEqual(await order(),systemOrder,"Unresolved RS does not invent rank");
+      releaseRS();
+      await page.waitForFunction(()=>document.querySelector('#rows tr[data-code="CONFIRM"] .watch-rs')?.textContent==="90");
+      assert.equal(rsRequests,1,"Direct Watch entry loads the shared RS source once");
+      assert.deepEqual((await order()).slice(0,3),["ENDED","CONFIRM","DUAL"],"Late RS reapplies active manual sort");
+      assert.equal(await page.locator('#exit-view th[data-secondary-sort="rs"]').getAttribute("aria-sort"),"descending");
+      await exitRS.click();
+      assert.deepEqual((await order()).slice(0,3),["DUAL","CONFIRM","ENDED"]);
+      assert.equal(await page.locator('#rows tr[data-code="NOOBS"] .watch-rs').textContent(),"N/A");
+      await exitRS.click();
+      assert.deepEqual(await order(),systemOrder,"Third RS click restores authoritative event-first order");
+      for(const button of await page.locator("#exit-view thead th:not([data-secondary-sort='rs']) button:visible").all()){
+        await button.click();
+        assert.equal(await button.locator("..").getAttribute("aria-sort"),"ascending");
+        await button.click();
+        assert.equal(await button.locator("..").getAttribute("aria-sort"),"descending");
+        await page.locator("#exit-reset").click();
+        assert.deepEqual(await order(),systemOrder);
+      }
+      // Same resident dual-view interaction; Industry never adopts the stock sort.
+      await exitRS.click();
+      const sortedExit=await order();
+      const exitToggle=page.locator('#exit-view [data-action="toggle-view"]');
+      await exitToggle.click();
+      assert.equal(await page.locator("#exit-reset").isVisible(),false);
+      const exitGroups=page.locator("#exit-view .industry-group-toggle");
+      assert.deepEqual(await exitGroups.evaluateAll(nodes=>nodes.map(n=>n.dataset.industry)),["Software","Unclassified"]);
+      await exitGroups.first().click();
+      const exitIndustryRows=page.locator('#exit-view .industry-group-body:not([hidden]) tr[data-code]');
+      assert.deepEqual(await exitIndustryRows.evaluateAll(nodes=>nodes.map(n=>n.dataset.code)),["ENDED","CONFIRM","DUAL","NOOBS"]);
+      assert.equal(await page.locator("#exit-view .industry-stock-table th button").count(),0);
+      await exitIndustryRows.first().click();
+      assert.equal(await exitIndustryRows.first().getAttribute("aria-selected"),"true");
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await exitToggle.click();
+      assert.deepEqual(await order(),sortedExit);
+      assert.equal(await page.locator("#exit-reset").isVisible(),true);
+      await exitToggle.click();
+      assert.equal(await exitGroups.first().getAttribute("aria-expanded"),"true");
+      assert.equal(await exitIndustryRows.first().getAttribute("aria-selected"),"true");
+      await exitToggle.click();
+      await page.locator("#exit-reset").click();
+      assert.deepEqual(await order(),systemOrder);
       assert.equal(await page.locator("#confirmed-count").innerText(),"3");
       assert.equal(await page.locator("#reclaimed-count").innerText(),"3");
       assert((await page.locator("#rows tr").first().innerText()).includes("CONFIRM"),
@@ -169,7 +231,7 @@ const waitForServer = async () => {
       const endedDetails=width<=760?page.locator(".watch-detail-row"):page.locator("#selected");
       assert((await endedDetails.innerText()).includes("Confirmed week 2026-11-02; observed week 2026-11-02"));
       const confirm=page.locator('#rows tr[data-code="CONFIRM"]');
-      assert((await confirm.locator("td").nth(3).textContent()).includes("1W"),
+      assert((await confirm.locator("td").nth(4).textContent()).includes("1W"),
         "Lost → Confirm uses verified calendar weeks, even when mobile hides secondary columns");
       assert((await page.locator('#rows tr[data-code="NOFIRST"]').innerText()).includes("Ceiling Lost"),
         "A generic Ceiling loss cannot be labeled as a first pullback");
@@ -251,7 +313,7 @@ const waitForServer = async () => {
       assert.equal(await page.locator("#rows tr[data-code]").count(),17);
       assert.equal(await page.locator('#rows tr[data-code="OLD"]').count(),0);
       const visibleColumns=await page.locator("#list-shell .watch-table thead th").evaluateAll(nodes=>nodes.filter(n=>getComputedStyle(n).display!=="none").length);
-      assert.equal(visibleColumns,width>=521?5:width>=360?4:3,
+      assert.equal(visibleColumns,width>=521?6:width>=360?5:4,
         "Watch must allocate widths before removing columns at "+width+"px");
       const dims=await page.evaluate(()=>{
         const shell=document.getElementById("list-shell");
@@ -278,6 +340,33 @@ const waitForServer = async () => {
       if(width>760)await page.locator(".dock-handle").hover();
       await page.locator("#view-structure").click();
       assert.equal(await page.locator("#structure-rows tr[data-structure-code]").count(),2);
+      const structureOrder=()=>page.locator("#structure-rows tr[data-structure-code]").evaluateAll(nodes=>nodes.map(n=>n.dataset.structureCode));
+      const defaultStructure=await structureOrder();
+      assert.deepEqual(defaultStructure,["NEAR","WAIT"]);
+      const structureRS=page.locator('#structure-view th[data-secondary-sort="rs"] button');
+      await structureRS.click();
+      assert.deepEqual(await structureOrder(),["WAIT","NEAR"]);
+      await page.locator("#structure-reset").click();
+      assert.deepEqual(await structureOrder(),defaultStructure);
+      for(const button of await page.locator("#structure-view thead th:not([data-secondary-sort='rs']) button:visible").all()){
+        await button.click();
+        assert.equal(await button.locator("..").getAttribute("aria-sort"),"ascending");
+        await page.locator("#structure-reset").click();
+        assert.deepEqual(await structureOrder(),defaultStructure);
+      }
+      await structureRS.click();
+      const structureToggle=page.locator('#structure-view [data-action="toggle-view"]');
+      await structureToggle.click();
+      assert.equal(await page.locator("#structure-reset").isVisible(),false);
+      const structureGroup=page.locator("#structure-view .industry-group-toggle").first();
+      await structureGroup.click();
+      assert.deepEqual(await page.locator("#structure-view .industry-stock-table tr[data-code]").evaluateAll(nodes=>nodes.map(n=>n.dataset.code)),["WAIT","NEAR"]);
+      await page.locator('#structure-view .industry-stock-table tr[data-code="WAIT"]').click();
+      assert.equal(await page.locator('#structure-view .industry-stock-table tr[data-code="WAIT"]').getAttribute("aria-selected"),"true");
+      await structureToggle.click();
+      assert.deepEqual(await structureOrder(),["WAIT","NEAR"]);
+      await page.locator("#structure-reset").click();
+      assert.deepEqual(await structureOrder(),defaultStructure);
       assert((await page.locator("#structure-asof").innerText()).includes("2026-11-09 · MIDWEEK · Provisional"));
       const limitedRow=page.locator('#structure-rows tr[data-structure-code="WAIT"]');
       assert((await limitedRow.innerText()).includes("Awaiting Pool Entry *"),
@@ -297,6 +386,7 @@ const waitForServer = async () => {
       assert.equal(await page.locator("#list-shell").evaluate(el=>el.scrollTop),exitScroll);
       assert.equal(await page.evaluate(()=>scrollY),outerScroll);
       assert.equal(watchRequests,1,"Dock switching must share one Watch payload");
+      assert.equal(rsRequests,1,"Dock switching must share one RS reference");
       if(width>760)await page.locator(".dock-handle").hover();
       await page.locator("#view-structure").click();
       assert.equal(await page.locator("#structure-state").inputValue(),"NEAR_BREAKOUT");

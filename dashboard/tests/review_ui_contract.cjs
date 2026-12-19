@@ -41,6 +41,7 @@ const scope = {
   },
   console,
 };
+vm.runInNewContext(fs.readFileSync("dashboard/review_views.js", "utf8"), scope);
 vm.runInNewContext(hooked, scope, { filename: "app.js" });
 const app = scope.__reviewAudit;
 const state = app.getState();
@@ -537,3 +538,25 @@ assert(entryVolumes[1] >= 3.4, "B entry volume must be selectable");
 assert(weeklyVolumes[1] >= 4.2, "B weekly volume must be selectable");
 
 console.log("BF Review buy-point-centric interaction contract passed");
+
+// Secondary tables must never mutate default ordering. Numeric values are
+// compared numerically, null/blank/NaN stay last in both directions, and tied
+// rows retain the authority order (including the Exit Watch event priority).
+const secondaryScope = {window:{}};
+vm.runInNewContext(fs.readFileSync("dashboard/secondary_table.js","utf8"), secondaryScope);
+const secondary = secondaryScope.window.BFSecondaryTable;
+const authority = [{code:"B",rs:8},{code:"UNKNOWN",rs:null},{code:"A",rs:98},
+  {code:"C",rs:8},{code:"ZERO",rs:0},{code:"INVALID",rs:NaN}];
+const secondaryCodes = rows => Array.from(rows, row => row.code);
+const rsOrder = direction => secondary.order(authority,{field:"rs",direction},(row,field)=>row[field]);
+assert.equal(secondary.order(authority,null,()=>{throw Error("default must not inspect RS");}),authority);
+assert.deepEqual(secondaryCodes(rsOrder("desc")),["A","B","C","ZERO","UNKNOWN","INVALID"]);
+assert.deepEqual(secondaryCodes(rsOrder("asc")),["ZERO","B","C","A","UNKNOWN","INVALID"]);
+assert.deepEqual(secondaryCodes(authority),["B","UNKNOWN","A","C","ZERO","INVALID"]);
+assert.deepEqual(secondaryCodes(secondary.order([{code:"A10"},{code:"A2"}],
+  {field:"code",direction:"asc"},(row,field)=>row[field])),["A2","A10"]);
+secondaryScope.window.BFIndustryRS = {stockRS:code=>code==="A"?98:null};
+assert.equal(secondary.rsDisplay("A"),"98");
+assert.equal(secondary.rsDisplay("B"),"—");
+assert.doesNotThrow(()=>secondary.refreshReferenceInfo({querySelector:()=>({})}));
+console.log("Secondary table numeric/default/missing-value contract passed");

@@ -10,6 +10,9 @@ import pytest
 
 DASH = Path(__file__).resolve().parents[1]
 APP = (DASH / "app.js").read_text(encoding="utf-8")
+VIEWS = (DASH / "review_views.js").read_text(encoding="utf-8")
+WATCH = (DASH / "watch_runtime.js").read_text(encoding="utf-8")
+PULLBACK = (DASH / "pullback_runtime.js").read_text(encoding="utf-8")
 RS = (DASH / "rs_runtime.js").read_text(encoding="utf-8")
 CSS = (DASH / "styles.css").read_text(encoding="utf-8")
 TABLE = (DASH / "table_enhancements.js").read_text(encoding="utf-8")
@@ -36,19 +39,23 @@ def test_mobile_views_share_filtering_but_isolate_sort_and_copy() -> None:
     assert "tableHtml(rows).replace(" in APP
     assert "industryHtml(rows).replace(" in APP
     assert "switchReviewView(currentRows)" in APP
-    assert "toggleIndustryCard(button)" in APP
+    assert "toggleIndustryCard(button,expanded)" in VIEWS
     assert 'app.addEventListener("bf-rs-updated", refreshIndustryReference);' in APP
     assert "industryStockRows(currentRows).map((row) => row.code)" in APP
     assert "industrySelected: { WEEKEND: null, MIDWEEK: null }" in APP
     assert "expandedIndustries: new Set()" in APP
-    assert "state.viewScroll[state.view]" in APP
-    assert 'data-action="toggle-industry"' in APP
-    assert 'data-action="toggle-view"' in APP
-    assert 'class="industry-stock-table"' in APP
+    assert "state.viewScroll[state.view]" in VIEWS
+    assert 'data-action="toggle-industry"' in VIEWS
+    assert 'data-action="toggle-view"' in VIEWS
+    assert 'class="industry-stock-table"' in VIEWS
     assert 'grid-template-columns: 16% 28% 10% 26% 20%;' in CSS
     assert "IND RS" not in TABLE  # No header sorter for industry RS.
     assert 'app.querySelectorAll("[data-table-shell]").forEach(decorateTable)' in TABLE
     assert '[data-industry-list]' in APP
+    for runtime in (APP, WATCH, PULLBACK):
+        assert "window.BFReviewViews" in runtime
+        assert "views.groupRows(" in runtime
+        assert "views.industryHtml(" in runtime
 
 
 NODE_TEST = r"""
@@ -80,24 +87,23 @@ if (mode === "parse") {
   eq(result.members.get("NVDA"), "Semiconductors");
   eq(result.ratings.get("oil, gas").name, "Oil, Gas");
 } else if (mode === "groups") {
-  const methods = part("  function industryGroups(", "  function industryHtml(");
-  const fixture = new Function(
-    "window", "rows", "eligibleSources", "contextMatch", "contextStatus", "bool",
-    methods + "\nreturn { groups: industryGroups(rows), all: industryStockRows(rows) };"
-  );
   const rs = { SMTC:98, MPWR:98, NVDA:91, CRWD:88, PANW:86, OXY:null };
   const inds = { SMTC:"Semiconductors", MPWR:"Semiconductors", NVDA:"Semiconductors",
     CRWD:"Software", PANW:"Software", OXY:"Unclassified" };
   const ranks = { Semiconductors:97, Software:76, Unclassified:null };
   const input = ["OXY","NVDA","PANW","CRWD","SMTC","MPWR"].map(code => ({code}));
-  const result = fixture({ BFIndustryRS: {
+  const window = { BFIndustryRS: {
     stockRS: code => rs[code], industryForCode: code => inds[code], industryRS: name => ranks[name]
-  } }, input, () => [], () => false, () => null, Boolean);
+  } };
+  require("node:vm").runInNewContext(source, {window});
+  const groups = window.BFReviewViews.groupRows(input);
+  const result = {groups, all:groups.flatMap(group=>group.rows)};
   eq(result.groups.map(group => group.name), ["Semiconductors","Software","Unclassified"]);
   eq(result.groups[0].rows.map(row => row.code), ["MPWR","SMTC","NVDA"]);
   eq(result.all.map(row => row.code), ["MPWR","SMTC","NVDA","CRWD","PANW","OXY"]);
 } else if (mode === "interaction") {
-  const toggle = part("  function toggleIndustryCard(", "  function refreshIndustryReference(");
+  const window = {}; require("node:vm").runInNewContext(source, {window});
+  const views = window.BFReviewViews;
   const state = { expandedIndustries: new Set() };
   const preview = { hidden: false }, detail = { hidden: true };
   const card = { querySelector: selector => selector === ".industry-top3" ? preview : detail };
@@ -107,7 +113,7 @@ if (mode === "parse") {
     setAttribute(_, v) { this.expanded = v; },
     closest: () => card
   };
-  const click = new Function("state", "button", toggle + "\nreturn toggleIndustryCard(button);");
+  const click = (state,button) => views.toggleIndustryCard(button,state.expandedIndustries);
   click(state, button);
   eq([button.expanded, preview.hidden, detail.hidden, state.expandedIndustries.has("Semiconductors")],
      ["true", true, false, true]);
@@ -118,7 +124,6 @@ if (mode === "parse") {
   eq(card.querySelector(".industry-top3") === preview, true);
   eq(card.querySelector(".industry-group-body") === detail, true);
 
-  const change = part("  function switchReviewView(", "  function toggleIndustryCard(");
   const stock = {hidden:false, scrollTop:12};
   const industry = {hidden:true, scrollTop:0};
   const label = {textContent:"Stock"};
@@ -132,24 +137,23 @@ if (mode === "parse") {
     }
   };
   const app = {innerHTML:"ORIGINAL",querySelector:()=>section};
-  const doc = {createElement:()=>({set innerHTML(x) { this.content={firstElementChild:x}; }})};
-  const s = {view:"INDUSTRY",period:"MIDWEEK",
-    selected:{MIDWEEK:null},industrySelected:{MIDWEEK:null},
-    viewScroll:{INDUSTRY:35,STOCK:12}};
-  const switcher = new Function("state","app","document","selectedHtml","rows",
-    change + "\nreturn switchReviewView(rows);");
-  switcher(s,app,doc,() => "<div></div>",[]);
+  const s = views.createState("STOCK");
+  s.viewScroll.INDUSTRY=35;
+  views.toggleView(section,s);
   eq([stock.hidden,industry.hidden,industry.scrollTop,label.textContent,section.dataset.view],
      [true,false,35,"Industry","INDUSTRY"]);
   eq(app.innerHTML, "ORIGINAL");
+  views.toggleView(section,s);
+  eq([stock.hidden,industry.hidden,stock.scrollTop,label.textContent,section.dataset.view],
+     [false,true,12,"Stock","STOCK"]);
 }
 """
 
 
 @pytest.mark.parametrize("filename,mode", [
     ("rs_runtime.js", "parse"),
-    ("app.js", "groups"),
-    ("app.js", "interaction"),
+    ("review_views.js", "groups"),
+    ("review_views.js", "interaction"),
 ])
 def test_executable_reference_fixtures(filename: str, mode: str) -> None:
     if not shutil.which("node"):
@@ -168,28 +172,28 @@ def test_desktop_toolbar_remains_single_row_and_mobile_min_width_override_works(
     assert "grid-template-columns: minmax(0,1fr) 45px 80px 32px 32px;" in CSS
     assert ".results-section > .industry-list { order: 3; }" in CSS
     for action in ('toggle-view', 'copy-codes', 'toggle-filters'):
-        assert f'data-action="{action}"' in APP
+        assert f'data-action="{action}"' in APP + VIEWS
 
 
 def test_failed_industry_refresh_clears_stale_industry_ranks() -> None:
     assert 'status: "error", ratings: new Map(),' in RS
     assert 'members: new Map(),' in RS
     assert "Do not mix new stock RS with an older industry's RS" in RS
-    assert 'Industry RS unavailable' in APP
+    assert 'Industry RS unavailable' in VIEWS
 
 
 def test_industry_keyboard_navigation() -> None:
-    assert 'tabindex="0" aria-label="Industry review results"' in APP
-    assert 'industryShell.addEventListener("keydown", (event) => {' in APP
-    assert 'visibleRows.findIndex' in APP
-    assert "industryShell.scrollTop += rowRect.top - shellRect.top;" in APP
+    assert 'label="Industry review results"' in VIEWS
+    assert 'industryShell.addEventListener("keydown", (event) => {' in VIEWS
+    assert 'visibleRows.findIndex' in VIEWS
+    assert "industryShell.scrollTop += rowRect.top-shellRect.top;" in VIEWS
     assert "scrollIntoView" not in APP
 
 
 
 def test_view_switch_and_industry_accordion_do_not_rebuild_dashboard() -> None:
-    switch = APP.split("function switchReviewView(", 1)[1].split("function toggleIndustryCard(", 1)[0]
-    toggle = APP.split("function toggleIndustryCard(", 1)[1].split("function refreshIndustryReference(", 1)[0]
+    switch = VIEWS.split("function applyView(", 1)[1].split("function createState(", 1)[0]
+    toggle = VIEWS.split("function toggleIndustryCard(", 1)[1].split("function bindIndustryEvents(", 1)[0]
     assert "app.innerHTML" not in switch + toggle
     assert "render();" not in switch + toggle
     assert "window.scrollTo" not in switch + toggle
@@ -197,7 +201,7 @@ def test_view_switch_and_industry_accordion_do_not_rebuild_dashboard() -> None:
     assert "industry.hidden = state.view !== \"INDUSTRY\"" in switch
     assert "preview.hidden = expanded;" in toggle
     assert "detail.hidden = !expanded;" in toggle
-    assert "industry-group-metrics" in APP
+    assert "industry-group-metrics" in VIEWS
     assert 'Results</div>' in APP
     assert 'results · Sorted by' not in APP
     assert '.industry-group-body[hidden]' in CSS
@@ -219,19 +223,19 @@ def test_stock_only_reset_keeps_toolbar_controls_in_place() -> None:
     assert '.results-section[data-view="INDUSTRY"] .results-summary { grid-column: 1 / span 2; }' in CSS
     for selector, col in (("view-switch", 3), ("copy-button", 4), ("mobile-filter-button", 5)):
         assert f'.results-section[data-view="INDUSTRY"] .{selector} {{ grid-column: {col}; }}' in CSS
-    assert "state.view = state.view === \"STOCK\" ? \"INDUSTRY\" : \"STOCK\";" in APP
+    assert "state.view = state.view === \"STOCK\" ? \"INDUSTRY\" : \"STOCK\";" in VIEWS
     assert "switchReviewView(currentRows)" in APP
     assert "const sortStates = new Map();" in TABLE
     assert "syncDefaultSortButton(shell)" in TABLE
 
 
 def test_industry_chevron_stays_on_title_row_and_count_is_grammatical() -> None:
-    assert 'class="industry-chevron" viewBox="0 0 24 24" width="18" height="18"' in APP
-    assert 'stroke-linecap="round" stroke-linejoin="round"' in APP
-    assert "group.rows.length === 1 ? \"stock\" : \"stocks\"" in APP
+    assert 'class="industry-chevron" viewBox="0 0 24 24" width="18" height="18"' in VIEWS
+    assert 'stroke-linecap="round" stroke-linejoin="round"' in VIEWS
+    assert "group.rows.length===1?\"stock\":\"stocks\"" in VIEWS
     assert ".industry-group-toggle {" in CSS
-    assert 'class="industry-group-line"><span class="industry-title"><svg class="industry-chevron"' in APP
-    assert '${esc(group.name)}</span></span><span class="industry-group-metrics">' in APP
+    assert 'class="industry-group-line"><span class="industry-title"><svg class="industry-chevron"' in VIEWS
+    assert '${esc(group.name)}</span></span><span class="industry-group-metrics">' in VIEWS
     assert "display: block; width: 100%; min-width: 0;" in CSS
     assert ".industry-title { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }" in CSS
     assert ".industry-top3 { display: flex; gap: 6px; flex-wrap: wrap; padding-left: 30px; }" in CSS
