@@ -36,7 +36,22 @@ def _period(current=None, previous=None, *, baseline=None, baseline_date=None,
             })
     def members(grouped):
         return sorted({code for codes in (grouped or {}).values() for code in codes})
-    return {"members": {"pending": members(baseline), "current": members(current),
+
+    # A single frozen classification per code for display fallback. Prefer the
+    # current window's Pending baseline; prior-only members retain their own
+    # snapshot classification. Never let a taxonomy change duplicate a code.
+    frozen = {}
+    for grouped in (previous, current, baseline):
+        for key, codes in (grouped or {}).items():
+            frozen.update((code, key) for code in codes)
+    sectors = {}
+    for sector, industry in frozen.values():
+        sectors.setdefault(industry, set()).add(sector)
+    snapshot_industries = {
+        code: (industry if len(sectors[industry]) == 1 else f"{industry} ({sector or 'Unknown sector'})")
+        for code, (sector, industry) in sorted(frozen.items())
+    }
+    return {"snapshot_industries": snapshot_industries, "members": {"pending": members(baseline), "current": members(current),
                         "previous": members(previous) if previous is not None else None},
             "available": current is not None, "date": as_of, "baseline_date": baseline_date,
             "comparison_date": comparison, "groups": groups}

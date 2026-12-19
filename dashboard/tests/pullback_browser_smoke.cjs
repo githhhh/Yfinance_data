@@ -21,6 +21,16 @@ const fixture={
     members:{pending:["MGNI","U","TEST","NEW","OLD","S1","S2","S3",...waiting],
       current:["MGNI","NEW"],previous:["MGNI","U","TEST","OLD"]},groups:[]}
 };
+// Snapshot classifications intentionally disagree with rs-log names.
+const frozen={MGNI:"Packaged Software",U:"Packaged Software",PANW:"Packaged Software",
+  TENB:"Packaged Software",FROG:"Packaged Software",TEST:"Medical Equipment",
+  NEW:"Major Banks",OLD:"Major Banks",S1:"Electronic Components",S2:"Electronic Components",S3:"Electronic Components"};
+for(const code of waiting)frozen[code]="Packaged Software";
+for(const view of [fixture.complete,fixture.midweek]){
+  view.snapshot_industries=Object.fromEntries([...new Set([
+    ...view.members.pending,...view.members.current,...view.members.previous
+  ])].map(code=>[code,frozen[code]]));
+}
 const classes={MGNI:["Software",75],U:["Software",95],PANW:["Software",88],TENB:["Software",66],
   FROG:["Software",""],TEST:["Medical Specialties",30],NEW:["Banks",60],OLD:["Banks",50],
   S1:["Semiconductors",30],S2:["Semiconductors",29],S3:["Semiconductors",28]};
@@ -39,10 +49,11 @@ async function main(){
     for(const width of [320,390,760,1360]){
       const page=await browser.newPage({viewport:{width,height:760}});
       const errors=[];page.on("pageerror",error=>errors.push(String(error)));
-      let poolRequests=0,rsRequests=0;
+      let poolRequests=0,rsRequests=0,releaseRS;
+      const rsGate=new Promise(resolve=>{releaseRS=resolve});
       page.on("request",r=>{if(r.url().endsWith("/data/dashboard.json"))poolRequests++});
-      await page.route("**/repos/Fred6725/rs-log/commits?**",route=>{
-        rsRequests++;return route.fulfill({json:[{sha:"pullback-rs",commit:{committer:{date:"2026-12-11T00:00:00Z"}}}]});
+      await page.route("**/repos/Fred6725/rs-log/commits?**",async route=>{
+        rsRequests++;await rsGate;return route.fulfill({json:[{sha:"pullback-rs",commit:{committer:{date:"2026-12-11T00:00:00Z"}}}]});
       });
       await page.route("**/rs-log/pullback-rs/output/rs_stocks.csv",route=>route.fulfill({body:stockCsv}));
       await page.route("**/rs-log/pullback-rs/output/rs_industries.csv",route=>route.fulfill({body:industryCsv}));
@@ -53,7 +64,22 @@ async function main(){
       const software=group("Software"), waitingGroup=group("Semiconductors"), banks=group("Banks");
       const codes=card=>card.locator("tr[data-code]").evaluateAll(nodes=>nodes.map(n=>n.dataset.code));
       const groupOrder=()=>panel.locator(".industry-group-toggle").evaluateAll(nodes=>nodes.map(n=>n.dataset.industry));
+      // No external response yet: the original snapshot industries and facts
+      // must already be available, including in the Stock view.
+      const snapshotSoftware=group("Packaged Software");
+      await snapshotSoftware.locator("button").waitFor();
+      assert.deepEqual(await groupOrder(),["Major Banks","Medical Equipment","Packaged Software"]);
+      assert.deepEqual(await snapshotSoftware.locator(".pullback-metric").allTextContents(),["Pending 23","Confirm 2 → 1"]);
+      assert.ok((await panel.locator("[data-secondary-rs-info]").textContent()).includes("Snapshot industries"));
+      await snapshotSoftware.locator("button").click();
+      assert.deepEqual(await codes(snapshotSoftware),["MGNI","U"]);
+      assert.equal(await snapshotSoftware.locator(".industry-group-rs").textContent(),"RS N/A");
+      await panel.locator('[data-action="toggle-view"]').click();
+      assert.equal(await panel.locator('[data-view-stock] tr[data-code="MGNI"] td:last-child').textContent(),"Packaged Software");
+      await panel.locator('[data-action="toggle-view"]').click();
+      releaseRS();
       await software.locator("button").waitFor();
+      assert.ok(!(await panel.locator("[data-secondary-rs-info]").textContent()).includes("Snapshot industries"));
       assert.equal(poolRequests,0);
       assert.deepEqual(await groupOrder(),["Banks","Software","Medical Specialties"]);
       assert.deepEqual(await software.locator(".pullback-metric").allTextContents(),["Pending 23","Confirm 2 → 1"]);
@@ -113,8 +139,8 @@ async function main(){
     const page=await browser.newPage();
     await page.route("**/repos/Fred6725/rs-log/commits?**",route=>route.fulfill({status:503}));
     await page.route("**/data/pullback_confirm.json",route=>route.fulfill({json:{default_period:"complete",
-      complete:{available:false,date:"2026-12-04",groups:[],members:{pending:[],current:[],previous:null}},
-      midweek:{available:true,date:"2026-12-10",groups:[],members:{pending:["WAIT"],current:[],previous:null}}
+      complete:{available:false,date:"2026-12-04",groups:[],snapshot_industries:{},members:{pending:[],current:[],previous:null}},
+      midweek:{available:true,date:"2026-12-10",groups:[],snapshot_industries:{WAIT:"Original Industry"},members:{pending:["WAIT"],current:[],previous:null}}
     }}));
     await page.goto(url+"#pullback");
     const panel=page.locator("#pullback-view");
@@ -123,11 +149,34 @@ async function main(){
     await panel.locator("[data-pullback-period]").selectOption("midweek");
     await panel.locator("[data-industry-list]").getByText("No Confirm events").waitFor();
     await panel.locator("[data-pullback-all]").check();
-    const missing=panel.locator('.industry-group-toggle[data-industry="Unclassified"]');
+    const missing=panel.locator('.industry-group-toggle[data-industry="Original Industry"]');
     await missing.waitFor();
     await missing.click();
     await panel.locator(".industry-group-body").getByText("No Confirm events").waitFor();
     await page.close();
+
+    // If only industry ratings fail, keep the available rs-log classification
+    // and valid individual ratings. If neither file provides classification,
+    // use the frozen taxonomy, still preserving the valid individual ratings.
+    for(const hasClassification of [true,false]){
+      const partial=await browser.newPage({viewport:{width:320,height:760}});
+      await partial.route("**/repos/Fred6725/rs-log/commits?**",route=>route.fulfill({json:[{sha:"pullback-partial",commit:{committer:{date:"2026-12-11T00:00:00Z"}}}]}));
+      const csv=hasClassification?stockCsv:stockCsv.split("\n").map(line=>line.slice(0,line.lastIndexOf(","))).join("\n");
+      await partial.route("**/rs-log/pullback-partial/output/rs_stocks.csv",route=>route.fulfill({body:csv}));
+      await partial.route("**/rs-log/pullback-partial/output/rs_industries.csv",route=>route.fulfill({status:503}));
+      await partial.route("**/data/pullback_confirm.json",route=>route.fulfill({json:fixture}));
+      await partial.goto(url+"#pullback");
+      const pp=partial.locator("#pullback-view");
+      await partial.waitForFunction(()=>document.querySelector("#pullback-view [data-secondary-rs-info]")?.textContent.includes("2026-12"));
+      const expectedNames=hasClassification?["Banks","Medical Specialties","Software"]:["Major Banks","Medical Equipment","Packaged Software"];
+      assert.deepEqual(await pp.locator(".industry-group-toggle").evaluateAll(nodes=>nodes.map(n=>n.dataset.industry)),expectedNames);
+      assert.ok((await pp.locator(".industry-group-rs").allTextContents()).every(x=>x==="RS N/A"));
+      const details=pp.locator(".industry-group").filter({has:partial.locator('.industry-group-toggle[data-industry="'+expectedNames[2]+'"]')});
+      assert.deepEqual(await details.locator("tr[data-code]").evaluateAll(nodes=>nodes.map(n=>n.dataset.code)),["U","MGNI"]);
+      assert.equal(await details.locator('tr[data-code="U"] td:nth-child(2)').textContent(),"95");
+      assert.equal((await pp.locator("[data-secondary-rs-info]").textContent()).includes("Snapshot industries"),!hasClassification);
+      await partial.close();
+    }
 
     // Validate exact membership conservation on the built production payload,
     // including the unavailable-reference case (no invented industry rating).
@@ -136,7 +185,7 @@ async function main(){
     await livePage.route("**/repos/Fred6725/rs-log/commits?**",route=>route.fulfill({status:503}));
     await livePage.goto(url+"#pullback");
     const lp=livePage.locator("#pullback-view");
-    await lp.getByText("RS unavailable",{exact:true}).waitFor();
+    await livePage.waitForFunction(()=>document.querySelector("#pullback-view [data-secondary-rs-info]")?.textContent.startsWith("RS unavailable"));
     for(const kind of ["complete","midweek"]){
       const view=live[kind];if(!view.available)continue;
       await lp.locator("[data-pullback-period]").selectOption(kind);
@@ -147,7 +196,20 @@ async function main(){
       await lp.locator("[data-pullback-all]").check();
       const expected=[...new Set([...current,...(previous||[])])].sort();
       assert.deepEqual((await lp.locator(".industry-stock-table tr[data-code]").evaluateAll(nodes=>nodes.map(n=>n.dataset.code))).sort(),expected);
-      assert.equal(await lp.locator(".industry-group").count(),pending.length||expected.length?1:0);
+      const names=[...new Set([...pending,...expected].map(code=>view.snapshot_industries[code]))].sort((a,b)=>a.localeCompare(b));
+      assert.deepEqual(await lp.locator(".industry-group-toggle").evaluateAll(nodes=>nodes.map(n=>n.dataset.industry)),names);
+      assert.ok((await lp.locator(".industry-group-rs").allTextContents()).every(x=>x==="RS N/A"));
+      for(const name of names){
+        const index=names.indexOf(name);
+        const group=lp.locator(".industry-group").nth(index);
+        const inGroup=code=>view.snapshot_industries[code]===name;
+        const before=previous===null?null:previous.filter(inGroup).length;
+        const now=current.filter(inGroup).length;
+        assert.equal(await group.locator(".pullback-metric").first().textContent(),"Pending "+pending.filter(inGroup).length);
+        assert.equal((await group.locator("tr[data-code]").evaluateAll(nodes=>nodes.map(n=>n.dataset.code))).sort().join(","),expected.filter(inGroup).join(","));
+        const confirm=(await group.locator(".pullback-metric").last().textContent());
+        assert.ok(confirm.startsWith("Confirm "+(before!==null&&(kind==="complete"||before!==now)?before+" → "+now:now)));
+      }
       await lp.locator("[data-pullback-all]").uncheck();
       assert.ok(await livePage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     }

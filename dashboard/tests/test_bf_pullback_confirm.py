@@ -51,6 +51,9 @@ class TestPullbackDisplay(unittest.TestCase):
                 self.assertEqual(result["midweek"]["members"], {
                     "pending": ["MGNI", "U", "WAIT"], "current": ["MGNI"], "previous": ["MGNI", "U"]})
                 self.assertEqual(result["complete"]["members"], {"pending": [], "current": [], "previous": None})
+                self.assertEqual(result["complete"]["snapshot_industries"], {})
+                self.assertEqual(result["midweek"]["snapshot_industries"],
+                                 {code: "Packaged Software" for code in ("MGNI", "U", "WAIT")})
                 self.assertEqual(result["midweek"]["groups"][0]["previous_count"], 2)
                 self.assertEqual(result["midweek"]["groups"][0]["count"], 1)
                 self.assertEqual(result["midweek"]["groups"][0]["pending_count"], 3)
@@ -86,3 +89,20 @@ class TestPullbackDisplay(unittest.TestCase):
         self.assertEqual(groups["Semiconductors"]["pending_count"], 1)
         self.assertEqual(groups["Semiconductors"]["count"], 0)
         self.assertEqual(groups["Semiconductors"]["tickers"], [])
+
+    def test_snapshot_classification_uses_one_frozen_group_per_code(self):
+        newer = ("Technology Services", "Packaged Software")
+        older = ("Communications", "Major Telecommunications")
+        same_label = ("Other sector", "Packaged Software")
+        status = pb._period({newer: {"SAME"}},
+                            {older: {"SAME", "OLD"}},
+                            baseline={newer: {"SAME", "WAIT"}, same_label: {"OTHER"}},
+                            kind="complete")
+        self.assertEqual(status["snapshot_industries"], {
+            "OLD": "Major Telecommunications",
+            "OTHER": "Packaged Software (Other sector)",
+            "SAME": "Packaged Software (Technology Services)",
+            "WAIT": "Packaged Software (Technology Services)",
+        })
+        self.assertEqual(set(status["snapshot_industries"]),
+                         set(status["members"]["pending"]) | set(status["members"]["previous"]))

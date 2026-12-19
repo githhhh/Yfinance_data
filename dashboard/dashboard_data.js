@@ -79,6 +79,14 @@
               || (Array.isArray(codes) && codes.every(code => typeof code === "string" && code.trim())
                 && new Set(codes).size === codes.length);
           })
+          && isRecord(payload[key].snapshot_industries)
+          && (() => {
+            const {pending,current,previous} = payload[key].members;
+            const codes = new Set([...pending,...current,...(previous || [])]);
+            const frozen = payload[key].snapshot_industries;
+            return Object.keys(frozen).length === codes.size && [...codes].every(code =>
+              Object.hasOwn(frozen,code) && typeof frozen[code] === "string" && frozen[code].trim());
+          })()
           && isRows(payload[key].groups)
           && payload[key].groups.every(group => isRows(group.tickers))), prepare);
       resolveReferenceReady();

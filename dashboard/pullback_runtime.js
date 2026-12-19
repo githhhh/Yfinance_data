@@ -10,7 +10,7 @@
   const views = window.BFReviewViews;
   const state = views.createState("INDUSTRY");
   const periods = Object.fromEntries(["complete","midweek"].map(key =>
-    [key,{expanded:new Set(),sort:null,stock:null,industry:null,scroll:{STOCK:0,INDUSTRY:0}}]));
+    [key,{expanded:new Set(),snapshotExpanded:new Set(),sort:null,stock:null,industry:null,scroll:{STOCK:0,INDUSTRY:0}}]));
   const active = () => periods[period.value];
   let snapshot, renderedPeriod;
   const esc = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;")
@@ -54,13 +54,25 @@
     active().industry=code;
     views.updateIndustrySelection(panel,code);
   }
-  const industryFor = code => window.BFIndustryRS?.industryForCode?.(code) || "Unclassified";
+  // Use one classification system for the entire display, including Stock.
+  // During loading or a total classification outage, frozen facts remain usable.
+  function classification(view, universe) {
+    const provider=window.BFIndustryRS;
+    const status=provider?.status?.();
+    const industryFor=code=>provider?.industryForCode?.(code)||"Unclassified";
+    const fallback=!provider||status==="loading"||
+      (status==="error"&&!universe.some(row=>industryFor(row.code)!=="Unclassified"));
+    if (!fallback) return {provider,industryFor,fallback:false};
+    const frozen=new Map(Object.entries(view.snapshot_industries));
+    const snapshotFor=code=>frozen.get(code)||"Unclassified";
+    return {provider:{industryForCode:snapshotFor,industryRS:()=>null},
+      industryFor:snapshotFor,fallback:true};
+  }
   function render() {
     if (!snapshot) return;
     if (renderedPeriod) views.rememberScroll(panel,state);
     const kind=period.value, view=snapshot[kind], prefs=active();
     const changed=renderedPeriod!==kind;
-    state.expandedIndustries=prefs.expanded;
     state.viewScroll=prefs.scroll;
     renderedPeriod=kind;
     table.refreshReferenceInfo(panel);
@@ -69,6 +81,13 @@
       ? view.comparison_date+" → "+view.date : view.date||"";
     if (view.baseline_date) date.textContent+=" · Pending baseline "+view.baseline_date;
     const universe=view.available?membership(view,kind):[];
+    const {provider,industryFor,fallback}=classification(view,universe);
+    state.expandedIndustries=fallback?prefs.snapshotExpanded:prefs.expanded;
+    if (fallback && universe.length) {
+      const info=panel.querySelector("[data-secondary-rs-info]");
+      info.textContent+=" · Snapshot industries";
+      info.title+=" Industry classification uses the frozen snapshot; no rs-log industry rank is assigned.";
+    }
     const stocks=universe.filter(row=>row.current||row.previous)
       .sort((a,b)=>Number(b.current)-Number(a.current)||a.code.localeCompare(b.code));
     const empty=view.available?"No Confirm events":"Comparison unavailable";
@@ -89,12 +108,12 @@
         previous_count:view.members.previous===null?null:rows.filter(row=>row.previous).length,
         added:rows.filter(row=>row.change==="added").length,removed:rows.filter(row=>row.change==="removed").length,
         rows:rows.filter(row=>row.current||row.previous)};
-    }).filter(group=>allPending.checked||group.count||group.previous_count);
+    },provider).filter(group=>allPending.checked||group.count||group.previous_count);
     const industryRows=groups.flatMap(group=>group.rows);
     if (!industryRows.some(row=>row.code===prefs.industry)) prefs.industry=null;
-    views.replaceIndustry(panel,views.industryHtml({groups,expanded:prefs.expanded,
+    views.replaceIndustry(panel,views.industryHtml({groups,expanded:state.expandedIndustries,
       columns:["Code","RS","Change"],metricsHtml:metrics,emptyText:empty,emptyGroupText:"No Confirm events",
-      label:"Pullback industries",...views.referencePresentation(universe.length>0),
+      label:"Pullback industries",...(fallback?{loading:false}:views.referencePresentation(universe.length>0)),
       rowHtml:row=>'<tr data-code="'+esc(row.code)+'"><td>'+esc(row.code)+'</td><td>'
         +esc(views.rsText(views.stockRS(row.code)))+'</td><td>'+esc(changeLabels[row.change]||"—")+'</td></tr>'
     }),state,code=>selectedIndustry(active().industry===code?null:code),()=>active().industry);

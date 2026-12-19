@@ -8,8 +8,8 @@
   const stockRS = code => reference()?.stockRS?.(code) ?? null;
   const rsText = value => value == null ? "N/A" : String(value);
 
-  function groupRows(rows, project = group => group) {
-    const provider = reference(), grouped = new Map();
+  function groupRows(rows, project = group => group, provider = reference()) {
+    const grouped = new Map();
     for (const row of rows) {
       const name = provider?.industryForCode?.(row.code) || "Unclassified";
       if (!grouped.has(name)) grouped.set(name, {name, rs:provider?.industryRS?.(name) ?? null, rows:[]});
