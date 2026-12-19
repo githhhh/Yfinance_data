@@ -321,6 +321,7 @@ def test_static_site_build_is_self_contained(tmp_path: Path) -> None:
         output / "navigation_runtime.js",
         output / "navigation.css",
         output / "secondary_table.js",
+        output / "review_views.js",
         output / "watch_runtime.js",
         output / "watch.css",
         output / "pool-exit-watch.html",

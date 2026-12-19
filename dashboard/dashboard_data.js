@@ -73,6 +73,12 @@
     loadPullback: async prepare => {
       const payload = await load("./data/pullback_confirm.json", payload =>
         ["complete", "midweek"].every(key => typeof payload?.[key]?.available === "boolean"
+          && ["pending", "current", "previous"].every(field => {
+            const codes = payload[key].members?.[field];
+            return (field === "previous" && codes === null)
+              || (Array.isArray(codes) && codes.every(code => typeof code === "string" && code.trim())
+                && new Set(codes).size === codes.length);
+          })
           && isRows(payload[key].groups)
           && payload[key].groups.every(group => isRows(group.tickers))), prepare);
       resolveReferenceReady();

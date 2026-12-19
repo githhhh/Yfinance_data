@@ -34,7 +34,11 @@ def _period(current=None, previous=None, *, baseline=None, baseline_date=None,
                     + [{"code": c, "change": "previous_week" if kind == "complete" else "removed"}
                        for c in sorted(prior_only)],
             })
-    return {"available": current is not None, "date": as_of, "baseline_date": baseline_date,
+    def members(grouped):
+        return sorted({code for codes in (grouped or {}).values() for code in codes})
+    return {"members": {"pending": members(baseline), "current": members(current),
+                        "previous": members(previous) if previous is not None else None},
+            "available": current is not None, "date": as_of, "baseline_date": baseline_date,
             "comparison_date": comparison, "groups": groups}
 
 

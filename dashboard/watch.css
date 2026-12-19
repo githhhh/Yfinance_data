@@ -153,3 +153,15 @@
  .secondary-sort-button{gap:1px}
  .secondary-sort-icon{font-size:7px}
 }
+
+/* All review entrances use the same, independently retained dual view. */
+.watch-layout [data-view-stock][hidden], .watch-layout [data-industry-list][hidden],
+.watch-layout[data-view="INDUSTRY"] [data-stock-only],
+.watch-layout[data-view="STOCK"] [data-industry-only] { display:none !important; }
+.watch-layout .industry-list { min-width:0; max-width:100%; }
+.watch-toolbar-right { flex-wrap:wrap; }
+@media (max-width:760px) {
+  #structure-view[data-view="INDUSTRY"] #structure-detail,
+  #exit-view[data-view="INDUSTRY"] #selected { display:none; }
+  .watch-layout .industry-detail-row td { height:auto; padding:0; white-space:normal; }
+}

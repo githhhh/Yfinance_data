@@ -193,6 +193,30 @@ const waitForServer = async () => {
         await page.locator("#exit-reset").click();
         assert.deepEqual(await order(),systemOrder);
       }
+      // Same resident dual-view interaction; Industry never adopts the stock sort.
+      await exitRS.click();
+      const sortedExit=await order();
+      const exitToggle=page.locator('#exit-view [data-action="toggle-view"]');
+      await exitToggle.click();
+      assert.equal(await page.locator("#exit-reset").isVisible(),false);
+      const exitGroups=page.locator("#exit-view .industry-group-toggle");
+      assert.deepEqual(await exitGroups.evaluateAll(nodes=>nodes.map(n=>n.dataset.industry)),["Software","Unclassified"]);
+      await exitGroups.first().click();
+      const exitIndustryRows=page.locator('#exit-view .industry-group-body:not([hidden]) tr[data-code]');
+      assert.deepEqual(await exitIndustryRows.evaluateAll(nodes=>nodes.map(n=>n.dataset.code)),["ENDED","CONFIRM","DUAL","NOOBS"]);
+      assert.equal(await page.locator("#exit-view .industry-stock-table th button").count(),0);
+      await exitIndustryRows.first().click();
+      assert.equal(await exitIndustryRows.first().getAttribute("aria-selected"),"true");
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await exitToggle.click();
+      assert.deepEqual(await order(),sortedExit);
+      assert.equal(await page.locator("#exit-reset").isVisible(),true);
+      await exitToggle.click();
+      assert.equal(await exitGroups.first().getAttribute("aria-expanded"),"true");
+      assert.equal(await exitIndustryRows.first().getAttribute("aria-selected"),"true");
+      await exitToggle.click();
+      await page.locator("#exit-reset").click();
+      assert.deepEqual(await order(),systemOrder);
       assert.equal(await page.locator("#confirmed-count").innerText(),"3");
       assert.equal(await page.locator("#reclaimed-count").innerText(),"3");
       assert((await page.locator("#rows tr").first().innerText()).includes("CONFIRM"),
@@ -330,6 +354,19 @@ const waitForServer = async () => {
         await page.locator("#structure-reset").click();
         assert.deepEqual(await structureOrder(),defaultStructure);
       }
+      await structureRS.click();
+      const structureToggle=page.locator('#structure-view [data-action="toggle-view"]');
+      await structureToggle.click();
+      assert.equal(await page.locator("#structure-reset").isVisible(),false);
+      const structureGroup=page.locator("#structure-view .industry-group-toggle").first();
+      await structureGroup.click();
+      assert.deepEqual(await page.locator("#structure-view .industry-stock-table tr[data-code]").evaluateAll(nodes=>nodes.map(n=>n.dataset.code)),["WAIT","NEAR"]);
+      await page.locator('#structure-view .industry-stock-table tr[data-code="WAIT"]').click();
+      assert.equal(await page.locator('#structure-view .industry-stock-table tr[data-code="WAIT"]').getAttribute("aria-selected"),"true");
+      await structureToggle.click();
+      assert.deepEqual(await structureOrder(),["WAIT","NEAR"]);
+      await page.locator("#structure-reset").click();
+      assert.deepEqual(await structureOrder(),defaultStructure);
       assert((await page.locator("#structure-asof").innerText()).includes("2026-11-09 · MIDWEEK · Provisional"));
       const limitedRow=page.locator('#structure-rows tr[data-structure-code="WAIT"]');
       assert((await limitedRow.innerText()).includes("Awaiting Pool Entry *"),

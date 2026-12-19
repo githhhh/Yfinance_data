@@ -1,0 +1,186 @@
+(() => {
+  "use strict";
+  // Shared presentation only: every caller supplies its already-filtered facts.
+  const esc = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;")
+    .replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#039;");
+  const rank = value => typeof value === "number" && Number.isFinite(value) ? value : -1;
+  const reference = () => window.BFIndustryRS;
+  const stockRS = code => reference()?.stockRS?.(code) ?? null;
+  const rsText = value => value == null ? "N/A" : String(value);
+
+  function groupRows(rows, project = group => group) {
+    const provider = reference(), grouped = new Map();
+    for (const row of rows) {
+      const name = provider?.industryForCode?.(row.code) || "Unclassified";
+      if (!grouped.has(name)) grouped.set(name, {name, rs:provider?.industryRS?.(name) ?? null, rows:[]});
+      grouped.get(name).rows.push(row);
+    }
+    return [...grouped.values()].map(project).map(group => ({
+      ...group, rows:[...group.rows].sort((a,b) => rank(stockRS(b.code))-rank(stockRS(a.code))
+        || String(a.code).localeCompare(String(b.code)))
+    })).sort((a,b) => rank(b.rs)-rank(a.rs) || a.name.localeCompare(b.name));
+  }
+
+  function buttonHtml(view) {
+    const label = view === "STOCK" ? "Stock" : "Industry";
+    const next = view === "STOCK" ? "Industry" : "Stock";
+    return `<button type="button" class="view-switch" data-action="toggle-view" aria-label="Switch to ${next} view" title="Switch to ${next} view">
+      <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14M5 2v6M13 10v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>${label}</span>
+    </button>`;
+  }
+
+  function pane(root, view) {
+    return view === "STOCK" ? root.querySelector("[data-view-stock]") || root.querySelector("[data-table-shell]") || root.querySelector(".table-shell")
+      : root.querySelector("[data-industry-list]");
+  }
+  function rememberScroll(root, state) {
+    const active = pane(root,state.view);
+    if (active && !active.hidden) state.viewScroll[state.view] = active.scrollTop;
+  }
+  function applyView(root,state) {
+    root.dataset.view = state.view;
+    const stock = pane(root,"STOCK"), industry = pane(root,"INDUSTRY");
+    if (stock) stock.hidden = state.view !== "STOCK";
+    if (industry) industry.hidden = state.view !== "INDUSTRY";
+    const toggle = root.querySelector('[data-action="toggle-view"]');
+    if (toggle) {
+      const next = state.view === "STOCK" ? "Industry" : "Stock";
+      const label = toggle.querySelector("span");
+      if (label) label.textContent = state.view === "STOCK" ? "Stock" : "Industry";
+      toggle.setAttribute("aria-label","Switch to " + next + " view");
+      toggle.title = "Switch to " + next + " view";
+    }
+    const active = pane(root,state.view);
+    if (active) active.scrollTop = state.viewScroll[state.view] ?? 0;
+  }
+  function toggleView(root,state) {
+    rememberScroll(root,state);
+    state.view = state.view === "STOCK" ? "INDUSTRY" : "STOCK";
+    applyView(root,state);
+  }
+  function createState(view = "STOCK") {
+    return {view, expandedIndustries:new Set(),viewScroll:{STOCK:0,INDUSTRY:0}};
+  }
+  function mountToggle(root,state,onChange) {
+    root.querySelector("[data-view-switch-slot]").innerHTML = buttonHtml(state.view);
+    root.querySelector('[data-action="toggle-view"]').addEventListener("click",()=>{
+      toggleView(root,state);
+      onChange?.();
+    });
+    applyView(root,state);
+  }
+  function countHtml(group) {
+    return `<span class="industry-group-count">${group.rows.length} ${group.rows.length===1?"stock":"stocks"}</span>`;
+  }
+  function industryHtml({groups, expanded, columns, rowHtml, metricsHtml = countHtml,
+    emptyText="No matching records.", emptyGroupText="No matching records.", loading=false,
+    notice="", label="Industry review results"}) {
+    const wrap = content => `<div class="industry-list" data-industry-list tabindex="0" aria-label="${esc(label)}">${content}</div>`;
+    if (loading) return wrap('<div class="industry-notice" role="status">Loading rs-log industry reference…</div>');
+    if (!groups.length) return wrap(`<div class="no-results">${esc(emptyText)}</div>`);
+    return wrap(`${notice ? `<div class="industry-notice" role="status">${esc(notice)}</div>` : ""}
+      ${groups.map(group => {
+        const opened = expanded.has(group.name);
+        return `<section class="industry-group">
+          <button type="button" class="industry-group-toggle" data-action="toggle-industry" data-industry="${esc(group.name)}" aria-expanded="${opened}">
+            <span class="industry-group-main">
+              <span class="industry-group-line"><span class="industry-title"><svg class="industry-chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="industry-name" title="${esc(group.name)}">${esc(group.name)}</span></span><span class="industry-group-metrics"><span class="industry-group-rs">RS <strong>${esc(rsText(group.rs))}</strong></span>${metricsHtml(group)}</span></span>
+              ${group.rows.length ? `<span class="industry-top3" ${opened?"hidden":""}>${group.rows.slice(0,3).map(row=>`<span class="industry-chip">${esc(row.code)} <small>${esc(rsText(stockRS(row.code)))}</small></span>`).join("")}</span>` : ""}
+            </span>
+          </button>
+          <div class="industry-group-body" ${opened?"":"hidden"}>
+            ${group.rows.length ? `<table class="industry-stock-table" aria-label="${esc(group.name)} stocks" data-columns="${columns.length}">
+              <thead><tr>${columns.map(column=>`<th>${esc(column)}</th>`).join("")}</tr></thead>
+              <tbody>${group.rows.map(rowHtml).join("")}</tbody></table>` : `<div class="industry-notice">${esc(emptyGroupText)}</div>`}
+          </div>
+        </section>`;
+      }).join("")}`);
+  }
+
+  function referencePresentation(hasRows) {
+    const provider = reference();
+    const status = provider?.status?.();
+    return {
+      loading:hasRows && (!provider || status==="loading"),
+      notice:status==="error" ? "Industry RS unavailable · showing available stock classifications." : ""
+    };
+  }
+  function toggleIndustryCard(button, expandedIndustries) {
+    const name = button.dataset.industry;
+    const expanded = button.getAttribute("aria-expanded") !== "true";
+    if (expanded) expandedIndustries.add(name);
+    else expandedIndustries.delete(name);
+    button.setAttribute("aria-expanded", String(expanded));
+    const card = button.closest(".industry-group");
+    const preview = card?.querySelector(".industry-top3");
+    const detail = card?.querySelector(".industry-group-body");
+    if (preview) preview.hidden = expanded;
+    if (detail) detail.hidden = !expanded;
+  }
+  function bindIndustryEvents(industryShell, expanded, onSelect, selectedCode) {
+    if (!industryShell) return;
+    industryShell.querySelectorAll(".industry-group-toggle").forEach(button =>
+      button.addEventListener("click",()=>toggleIndustryCard(button,expanded)));
+    industryShell.querySelectorAll(".industry-stock-table tbody tr[data-code]").forEach(row =>
+      row.addEventListener("click",()=>onSelect(row.dataset.code)));
+    industryShell.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      const visibleRows = [...industryShell.querySelectorAll(".industry-stock-table tbody tr[data-code]")]
+        .filter(row=>!row.closest(".industry-group-body")?.hidden);
+      if (!visibleRows.length) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const current = selectedCode();
+      let index = visibleRows.findIndex(row=>row.dataset.code===current);
+      if (index<0) index = event.key==="ArrowDown"?-1:visibleRows.length;
+      index = Math.min(visibleRows.length-1,Math.max(0,index+(event.key==="ArrowDown"?1:-1)));
+      const target = visibleRows[index];
+      if (target.dataset.code!==current) target.click();
+      const shellRect = industryShell.getBoundingClientRect();
+      const rowRect = target.getBoundingClientRect();
+      if (rowRect.top < shellRect.top) industryShell.scrollTop += rowRect.top-shellRect.top;
+      else if (rowRect.bottom > shellRect.bottom) industryShell.scrollTop += rowRect.bottom-shellRect.bottom;
+    });
+  }
+
+  // Replace only the industry pane when filters or reference facts change.
+  function replaceIndustry(root, html, state, onSelect, selectedCode) {
+    const prior = pane(root,"INDUSTRY");
+    const template = document.createElement("template");
+    template.innerHTML = html.trim();
+    const next = template.content.firstElementChild;
+    next.hidden = state.view !== "INDUSTRY";
+    const position = prior.scrollTop;
+    prior.replaceWith(next);
+    if (!next.hidden) next.scrollTop = position;
+    bindIndustryEvents(next,state.expandedIndustries,onSelect,selectedCode);
+    return next;
+  }
+
+  function updateIndustrySelection(root, code, detailHtml = null) {
+    const shell = pane(root,"INDUSTRY");
+    if (!shell) return;
+    const mobile = window.matchMedia?.("(max-width: 760px)")?.matches && Boolean(detailHtml);
+    let target = null;
+    shell.querySelectorAll("tbody tr[data-code]").forEach(row=>{
+      const selected = code!=null && String(row.dataset.code)===String(code);
+      row.classList.toggle("selected",selected);
+      row.setAttribute("aria-expanded",String(Boolean(mobile && selected)));
+      row.setAttribute("aria-selected",String(selected));
+      if (selected) target=row;
+    });
+    shell.querySelectorAll(".industry-detail-row").forEach(row=>row.remove());
+    if (!target || !mobile) return;
+    const detail = document.createElement("tr");
+    detail.className = "industry-detail-row";
+    const cell = document.createElement("td");
+    cell.colSpan = target.children.length;
+    cell.innerHTML = detailHtml;
+    detail.appendChild(cell);
+    target.insertAdjacentElement("afterend",detail);
+  }
+
+  window.BFReviewViews = Object.freeze({groupRows,buttonHtml,createState,mountToggle,
+    rememberScroll,applyView,toggleView,countHtml,industryHtml,referencePresentation,
+    toggleIndustryCard,bindIndustryEvents,replaceIndustry,updateIndustrySelection,stockRS,rsText});
+})();

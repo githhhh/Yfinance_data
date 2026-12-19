@@ -41,6 +41,7 @@ const scope = {
   },
   console,
 };
+vm.runInNewContext(fs.readFileSync("dashboard/review_views.js", "utf8"), scope);
 vm.runInNewContext(hooked, scope, { filename: "app.js" });
 const app = scope.__reviewAudit;
 const state = app.getState();

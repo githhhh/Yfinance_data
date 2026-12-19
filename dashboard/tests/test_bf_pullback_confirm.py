@@ -48,6 +48,9 @@ class TestPullbackDisplay(unittest.TestCase):
                 result = build()
                 self.assertTrue(result["complete"]["available"])
                 self.assertEqual(result["complete"]["groups"], [])
+                self.assertEqual(result["midweek"]["members"], {
+                    "pending": ["MGNI", "U", "WAIT"], "current": ["MGNI"], "previous": ["MGNI", "U"]})
+                self.assertEqual(result["complete"]["members"], {"pending": [], "current": [], "previous": None})
                 self.assertEqual(result["midweek"]["groups"][0]["previous_count"], 2)
                 self.assertEqual(result["midweek"]["groups"][0]["count"], 1)
                 self.assertEqual(result["midweek"]["groups"][0]["pending_count"], 3)
@@ -72,6 +75,8 @@ class TestPullbackDisplay(unittest.TestCase):
         status = pb._period({soft: {"NEW", "BOTH"}}, {soft: {"OLD", "BOTH"}},
                             baseline={soft: {"NEW", "BOTH", "WAIT"}, other: {"IDLE"}},
                             baseline_date="2026-11-27", kind="complete")
+        self.assertEqual(status["members"], {"pending": ["BOTH", "IDLE", "NEW", "WAIT"],
+                                             "current": ["BOTH", "NEW"], "previous": ["BOTH", "OLD"]})
         groups = {g["industry"]: g for g in status["groups"]}
         self.assertEqual(groups["Packaged Software"]["pending_count"], 3)
         self.assertEqual(groups["Packaged Software"]["previous_count"], 2)

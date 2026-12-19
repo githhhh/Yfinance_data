@@ -3,7 +3,11 @@
 var data=null, selectedCode=null, eventFilter=null, currentRows=[];
 function $(id){return document.getElementById(id)}
 const exitView=$("exit-view"),structureView=$("structure-view");
-const table=window.BFSecondaryTable;
+const table=window.BFSecondaryTable,views=window.BFReviewViews;
+const exitViewState=views.createState(),structureViewState=views.createState();
+const exitIndustrySelected={complete:null,midweek:null};
+let structureIndustrySelected=null,structureRows=[];
+const exitIndustryCode=()=>exitIndustrySelected[$("period").value];
 const exitSorts={complete:null,midweek:null};
 let structureSort=null;
 const exitSort=()=>exitSorts[$("period").value];
@@ -127,15 +131,44 @@ function renderStructure(){
   var limited=r.gap_weeks?'<span title="Missing market weeks: evidence limited" aria-label="Evidence limited"> *</span>':"";
   return '<tr data-structure-code="'+esc(r.code)+'" tabindex="0" aria-selected="'+(structureSelected===r.code?"true":"false")+'"><td class="watch-code">'+esc(r.code)+'</td><td class="watch-rs">'+esc(table.rsDisplay(r.code))+'</td><td>'+esc(structureLabels[r.state])+limited+(ev?'<small class="watch-row-sub">'+esc(ev)+'</small>':"")+'</td><td>'+esc(money(r.ceiling))+'</td><td>'+esc(pct(r.vs_ceiling_pct))+'</td></tr>';
  }).join(""):'<tr><td colspan="5" class="watch-no-rows">'+esc(s.status==="AVAILABLE"?"No matching observations":s.status==="EMPTY"?"No observations":s.status)+'</td></tr>';
- var r=visible.find(function(row){return row.code===structureSelected});
- if(!r){structureSelected=null;$("structure-detail").textContent="Select a ticker to inspect the current structure.";return;}
+ structureRows=visible;
+ if(!visible.some(r=>r.code===structureSelected))structureSelected=null;
+ if(!visible.some(r=>r.code===structureIndustrySelected))structureIndustrySelected=null;
+ updateStructureSelection();
+ renderStructureIndustry();
+}
+function structureDetailHtml(r){
+ if(!r)return "Select a ticker to inspect the current structure.";
  var parts=["Ceiling "+money(r.ceiling)+" · formed "+(r.ceiling_date||"—"),"Close "+money(r.latest_close),"Breakout "+(r.breakout_date||"—"),"Lost "+(r.last_loss_date||"—"),"Reclaim "+(r.last_reclaim_date||"—"),"Trade pullback touch "+(r.pullback_touch_date||"—"),"Trade pullback confirmation "+(r.pullback_confirm_date||"—"),(r.pullback_confirm_date?"Trade confirmed high ":"Trade pending high ")+money(r.pending_high),"Trend ended "+(r.trend_end_date||"—")];
  if(r.gap_weeks)parts.push("Evidence limited · "+r.gap_weeks+" missing market weeks");
  if(r.unavailable_reason)parts.push(r.unavailable_reason);
  if(!r.exit_link_available)parts.push("Exit Watch association unavailable");
  else if(r.exit_phase)parts.push("Exit Watch · "+r.exit_phase+" · frozen Ceiling "+money(r.exit_original_ceiling));
- $("structure-detail").innerHTML='<strong>'+esc(r.code)+'</strong><div class="watch-timeline">'+parts.map(function(p){return '<span class="watch-node">'+esc(p)+'</span>'}).join("")+'</div>';
+ return '<strong>'+esc(r.code)+'</strong><div class="watch-timeline">'+parts.map(function(p){return '<span class="watch-node">'+esc(p)+'</span>'}).join("")+'</div>';
 }
+function updateStructureSelection(){
+ const rows=structureView.querySelectorAll("#structure-rows tr[data-structure-code]");
+ rows.forEach(tr=>tr.setAttribute("aria-selected",String(tr.dataset.structureCode===structureSelected)));
+ if(structureViewState.view==="STOCK")$("structure-detail").innerHTML=structureDetailHtml(structureRows.find(r=>r.code===structureSelected));
+}
+function updateStructureIndustrySelection(){
+ const row=structureRows.find(r=>r.code===structureIndustrySelected);
+ const html=row?structureDetailHtml(row):null;
+ views.updateIndustrySelection(structureView,structureIndustrySelected,html);
+ if(structureViewState.view==="INDUSTRY")$("structure-detail").innerHTML=structureDetailHtml(row);
+}
+function renderStructureIndustry(){
+ const groups=views.groupRows(structureRows);
+ const html=views.industryHtml({groups,expanded:structureViewState.expandedIndustries,
+  columns:["CODE","RS","STATE / EVENT","VS"],
+  rowHtml:r=>'<tr data-code="'+esc(r.code)+'"><td class="industry-code">'+esc(r.code)+'</td><td>'+esc(views.rsText(views.stockRS(r.code)))+'</td><td title="'+esc(structureLabels[r.state])+'">'+esc(structureLabels[r.state])+(r.gap_weeks?' *':'')+'</td><td>'+esc(pct(r.vs_ceiling_pct))+'</td></tr>',
+  ...views.referencePresentation(structureRows.length>0),label:"Structure industries"});
+ views.replaceIndustry(structureView,html,structureViewState,code=>{
+  structureIndustrySelected=structureIndustrySelected===code?null:code;updateStructureIndustrySelection();
+ },()=>structureIndustrySelected);
+ updateStructureIndustrySelection();
+}
+
 $("structure-state").addEventListener("change",renderStructure);
 structureView.querySelectorAll("[data-structure-filter]").forEach(function(b){b.addEventListener("click",function(){
  $("structure-state").value=$("structure-state").value===b.dataset.structureFilter?"DEFAULT":b.dataset.structureFilter;renderStructure();
@@ -146,13 +179,13 @@ $("structure-list-shell").addEventListener("keydown",function(e){
  if(!visible.length)return;e.preventDefault();
  var i=visible.findIndex(function(r){return r.dataset.structureCode===structureSelected});
  var n=i<0?(e.key==="ArrowDown"?0:visible.length-1):Math.max(0,Math.min(visible.length-1,i+(e.key==="ArrowDown"?1:-1)));
- structureSelected=visible[n].dataset.structureCode;renderStructure();
+ structureSelected=visible[n].dataset.structureCode;updateStructureSelection();
  var tr=Array.from(structureView.querySelectorAll("#structure-rows tr[data-structure-code]")).find(function(r){return r.dataset.structureCode===structureSelected});
  if(tr)tr.scrollIntoView({block:"nearest"});
 });
 function selectStructure(e){
  var tr=e.target.closest("tr[data-structure-code]");if(!tr)return;
- structureSelected=tr.dataset.structureCode;renderStructure();
+ structureSelected=tr.dataset.structureCode;updateStructureSelection();
 }
 $("structure-rows").addEventListener("click",selectStructure);
 $("structure-rows").addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();selectStructure(e)}});
@@ -196,19 +229,54 @@ function rerender(){
   '<td title="'+esc(interval.long)+'">'+esc(interval.short)+'</td><td>'+esc(pendingData(r)?"NO DATA":r.last_exit_reason||"UNVERIFIED")+'</td></tr>';
  }).join(""):'<tr><td colspan="6" class="watch-no-rows">'+(eventFilter?"No qualified pullback "+esc(eventFilter==="PENDING_CONFIRMED"?"confirmation":"Ceiling reclaim")+" in this snapshot.":"No matching observations.")+'</td></tr>';
  if(!currentRows.some(function(r){return r.code===selectedCode}))selectedCode=null;
+ if(!currentRows.some(r=>r.code===exitIndustryCode()))exitIndustrySelected[source]=null;
  selectCode(selectedCode);
+ renderExitIndustry();
 }
 function selectCode(code){
  selectedCode=code;
  var chosen=currentRows.find(function(r){return r.code===code})||null;
  exitView.querySelectorAll("#rows tr[data-code]").forEach(function(tr){var hit=tr.dataset.code===code;tr.classList.toggle("is-selected",hit);tr.setAttribute("aria-selected",hit?"true":"false");tr.setAttribute("aria-expanded",hit?"true":"false")});
  var old=exitView.querySelector(".watch-detail-row");if(old)old.remove();
- $("selected").innerHTML=chosen?selectedView(chosen):'<div class="watch-empty-selected">Select a ticker to inspect the original Ceiling and observed event path.</div>';
+ if(exitViewState.view==="STOCK")setExitOverview(chosen);
  if(chosen){
   var target=Array.from(exitView.querySelectorAll("#rows tr[data-code]")).find(function(x){return x.dataset.code===code});
   if(target){var tr=document.createElement("tr");tr.className="watch-detail-row";var td=document.createElement("td");td.colSpan=6;td.innerHTML=selectedView(chosen);tr.appendChild(td);target.insertAdjacentElement("afterend",tr);}
  }
 }
+function setExitOverview(chosen){
+ $("selected").innerHTML=chosen?selectedView(chosen):'<div class="watch-empty-selected">Select a ticker to inspect the original Ceiling and observed event path.</div>';
+}
+function updateExitIndustrySelection(){
+ const chosen=currentRows.find(r=>r.code===exitIndustryCode());
+ views.updateIndustrySelection(exitView,exitIndustryCode(),chosen?selectedView(chosen):null);
+ if(exitViewState.view==="INDUSTRY")setExitOverview(chosen);
+}
+function renderExitIndustry(){
+ const groups=views.groupRows(currentRows);
+ const w=week(data.dates[$("period").value]);
+ const html=views.industryHtml({groups,expanded:exitViewState.expandedIndustries,
+  columns:["CODE","RS","OBSERVATION","VS OLD"],
+  metricsHtml:g=>'<span class="industry-group-count">'+g.rows.length+(g.rows.length===1?" cycle":" cycles")+'</span>',
+  rowHtml:r=>'<tr data-code="'+esc(r.code)+'"><td class="industry-code">'+esc(r.code)+'</td><td>'+esc(views.rsText(views.stockRS(r.code)))+'</td><td title="'+esc(pathLabel(r,w))+'">'+esc(pathLabel(r,w))+'</td><td>'+esc(pct(r.vs_original_pct))+'</td></tr>',
+  ...views.referencePresentation(currentRows.length>0),label:"Exit Watch industries"});
+ views.replaceIndustry(exitView,html,exitViewState,code=>{
+  exitIndustrySelected[$("period").value]=exitIndustryCode()===code?null:code;updateExitIndustrySelection();
+ },exitIndustryCode);
+ updateExitIndustrySelection();
+}
+views.mountToggle(exitView,exitViewState,()=>{
+ if(exitViewState.view==="STOCK")selectCode(selectedCode);
+ else updateExitIndustrySelection();
+});
+views.mountToggle(structureView,structureViewState,()=>{
+ if(structureViewState.view==="STOCK")updateStructureSelection();
+ else updateStructureIndustrySelection();
+});
+window.matchMedia?.("(max-width: 760px)")?.addEventListener("change",()=>{
+ if(exitViewState.view==="INDUSTRY")updateExitIndustrySelection();
+ if(structureViewState.view==="INDUSTRY")updateStructureIndustrySelection();
+});
 $("rows").addEventListener("click",function(e){var tr=e.target.closest("tr[data-code]");if(tr)selectCode(tr.dataset.code===selectedCode?null:tr.dataset.code)});
 $("list-shell").addEventListener("keydown",function(e){
  if(e.key!=="ArrowDown"&&e.key!=="ArrowUp")return;
@@ -231,12 +299,14 @@ $("app").addEventListener("bf-rs-updated",function(){
  if(exitSort()?.field==="rs")rerender();
  else {
   table.refreshReferenceInfo(exitView);
-  exitView.querySelectorAll("tr[data-code]").forEach(tr=>{tr.querySelector(".watch-rs").textContent=table.rsDisplay(tr.dataset.code)});
+  exitView.querySelectorAll("#rows tr[data-code]").forEach(tr=>{tr.querySelector(".watch-rs").textContent=table.rsDisplay(tr.dataset.code)});
+  renderExitIndustry();
  }
  if(structureSort?.field==="rs")renderStructure();
  else {
   table.refreshReferenceInfo(structureView);
-  structureView.querySelectorAll("tr[data-structure-code]").forEach(tr=>{tr.querySelector(".watch-rs").textContent=table.rsDisplay(tr.dataset.structureCode)});
+  structureView.querySelectorAll("#structure-rows tr[data-structure-code]").forEach(tr=>{tr.querySelector(".watch-rs").textContent=table.rsDisplay(tr.dataset.structureCode)});
+  renderStructureIndustry();
  }
 });
 // Both Watch views consume the same payload. Their controls and selection
