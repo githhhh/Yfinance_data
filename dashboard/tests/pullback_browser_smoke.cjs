@@ -119,7 +119,7 @@ async function main(){
     await page.goto(url+"#pullback");
     const panel=page.locator("#pullback-view");
     await panel.locator("[data-industry-list]").getByText("Comparison unavailable").waitFor();
-    await panel.getByText("RS unavailable").waitFor();
+    await panel.getByText("RS unavailable",{exact:true}).waitFor();
     await panel.locator("[data-pullback-period]").selectOption("midweek");
     await panel.locator("[data-industry-list]").getByText("No Confirm events").waitFor();
     await panel.locator("[data-pullback-all]").check();
@@ -136,7 +136,7 @@ async function main(){
     await livePage.route("**/repos/Fred6725/rs-log/commits?**",route=>route.fulfill({status:503}));
     await livePage.goto(url+"#pullback");
     const lp=livePage.locator("#pullback-view");
-    await lp.getByText("RS unavailable").waitFor();
+    await lp.getByText("RS unavailable",{exact:true}).waitFor();
     for(const kind of ["complete","midweek"]){
       const view=live[kind];if(!view.available)continue;
       await lp.locator("[data-pullback-period]").selectOption(kind);

@@ -159,9 +159,11 @@
 .watch-layout[data-view="INDUSTRY"] [data-stock-only],
 .watch-layout[data-view="STOCK"] [data-industry-only] { display:none !important; }
 .watch-layout .industry-list { min-width:0; max-width:100%; }
-.watch-toolbar-right { flex-wrap:wrap; }
+.watch-layout [data-view-switch-slot] { flex:none; margin-left:auto; display:inline-flex; }
 @media (max-width:760px) {
   #structure-view[data-view="INDUSTRY"] #structure-detail,
   #exit-view[data-view="INDUSTRY"] #selected { display:none; }
-  .watch-layout .industry-detail-row td { height:auto; padding:0; white-space:normal; }
+  .watch-layout .industry-detail-row td { width:100%; height:auto; padding:10px; white-space:normal; overflow-wrap:anywhere; background:#111e23; }
+  .watch-layout .industry-detail-row .watch-selected-facts { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+  .watch-layout .industry-detail-row .watch-fact strong {font-size:13px;}
 }

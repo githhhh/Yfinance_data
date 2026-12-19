@@ -1181,7 +1181,7 @@
   function switchReviewView(rows) {
     const section = app.querySelector(".results-section");
     if (!section) return;
-    views.applyView(section,state);
+    views.toggleView(section,state);
     const selection = state.view === "STOCK" ? state.selected : state.industrySelected;
     const code = selection[state.period];
     const selectedRow = rows.find((row) => String(row.code) === String(code)) || null;
@@ -1274,8 +1274,6 @@
           resetAdvanced();
           render();
         } else if (action === "toggle-view") {
-          rememberViewScroll();
-          state.view = state.view === "STOCK" ? "INDUSTRY" : "STOCK";
           switchReviewView(currentRows);
 
         } else if (action === "copy-codes") {

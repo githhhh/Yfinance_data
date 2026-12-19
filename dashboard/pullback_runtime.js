@@ -79,7 +79,7 @@
       +'<td>'+esc(row.code)+'</td><td>'+esc(table.rsDisplay(row.code))+'</td><td>'+esc(changeLabels[row.change]||"—")
       +'</td><td title="'+esc(industryFor(row.code))+'">'+esc(industryFor(row.code))+'</td></tr>').join("")
       : '<tr><td colspan="4" class="watch-empty-selected">'+empty+'</td></tr>';
-    if (!stocks.some(row=>row.code===prefs.stock)) prefs.stock=stocks[0]?.code||null;
+    if (!stocks.some(row=>row.code===prefs.stock)) prefs.stock=null;
     selectedStock(prefs.stock);
 
     const groups=views.groupRows(universe,group=>{
@@ -91,19 +91,19 @@
         rows:rows.filter(row=>row.current||row.previous)};
     }).filter(group=>allPending.checked||group.count||group.previous_count);
     const industryRows=groups.flatMap(group=>group.rows);
-    if (!industryRows.some(row=>row.code===prefs.industry)) prefs.industry=industryRows[0]?.code||null;
+    if (!industryRows.some(row=>row.code===prefs.industry)) prefs.industry=null;
     views.replaceIndustry(panel,views.industryHtml({groups,expanded:prefs.expanded,
       columns:["Code","RS","Change"],metricsHtml:metrics,emptyText:empty,emptyGroupText:"No Confirm events",
       label:"Pullback industries",...views.referencePresentation(universe.length>0),
       rowHtml:row=>'<tr data-code="'+esc(row.code)+'"><td>'+esc(row.code)+'</td><td>'
         +esc(views.rsText(views.stockRS(row.code)))+'</td><td>'+esc(changeLabels[row.change]||"—")+'</td></tr>'
-    }),state,selectedIndustry,()=>active().industry);
+    }),state,code=>selectedIndustry(active().industry===code?null:code),()=>active().industry);
     selectedIndustry(prefs.industry);
     if (changed) views.applyView(panel,state);
   }
   stockBody.addEventListener("click",event=>{
     const row=event.target.closest("tr[data-code]");
-    if (row) selectedStock(row.dataset.code);
+    if (row) selectedStock(active().stock===row.dataset.code?null:row.dataset.code);
   });
   stockShell.addEventListener("keydown",event=>{
     if (event.key!=="ArrowDown" && event.key!=="ArrowUp") return;
@@ -111,7 +111,9 @@
     if (!rows.length) return;
     event.preventDefault();
     const current=rows.findIndex(row=>row.dataset.code===active().stock);
-    const target=rows[Math.max(0,Math.min(rows.length-1,current+(event.key==="ArrowDown"?1:-1)))];
+    const index=current<0?(event.key==="ArrowDown"?0:rows.length-1)
+      :Math.max(0,Math.min(rows.length-1,current+(event.key==="ArrowDown"?1:-1)));
+    const target=rows[index];
     selectedStock(target.dataset.code);
     target.scrollIntoView({block:"nearest"});
   });
