@@ -1,4 +1,5 @@
 "use strict";
+const {assertDesktopListHeight} = require("./desktop_list_height.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const net = require("node:net");
@@ -196,6 +197,7 @@ const waitForServer = async () => {
       // Same resident dual-view interaction; Industry never adopts the stock sort.
       await exitRS.click();
       const sortedExit=await order();
+      if (width === 1680) await assertDesktopListHeight(page,"#list-shell");
       const exitToggle=page.locator('#exit-view [data-action="toggle-view"]');
       await exitToggle.click();
       assert.equal(await page.locator("#exit-reset").isVisible(),false);
@@ -207,6 +209,7 @@ const waitForServer = async () => {
       assert.equal(await page.locator("#exit-view .industry-stock-table th button").count(),0);
       await exitIndustryRows.first().click();
       assert.equal(await exitIndustryRows.first().getAttribute("aria-selected"),"true");
+      if (width === 1680) await assertDesktopListHeight(page,"#exit-view [data-industry-list]");
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
       await exitToggle.click();
       assert.deepEqual(await order(),sortedExit);
@@ -355,11 +358,13 @@ const waitForServer = async () => {
         assert.deepEqual(await structureOrder(),defaultStructure);
       }
       await structureRS.click();
+      if (width === 1680) await assertDesktopListHeight(page,"#structure-list-shell");
       const structureToggle=page.locator('#structure-view [data-action="toggle-view"]');
       await structureToggle.click();
       assert.equal(await page.locator("#structure-reset").isVisible(),false);
       const structureGroup=page.locator("#structure-view .industry-group-toggle").first();
       await structureGroup.click();
+      if (width === 1680) await assertDesktopListHeight(page,"#structure-view [data-industry-list]");
       assert.deepEqual(await page.locator("#structure-view .industry-stock-table tr[data-code]").evaluateAll(nodes=>nodes.map(n=>n.dataset.code)),["WAIT","NEAR"]);
       await page.locator('#structure-view .industry-stock-table tr[data-code="WAIT"]').click();
       assert.equal(await page.locator('#structure-view .industry-stock-table tr[data-code="WAIT"]').getAttribute("aria-selected"),"true");
