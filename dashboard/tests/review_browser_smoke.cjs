@@ -1,4 +1,5 @@
 "use strict";
+const {assertDesktopListHeight} = require("./desktop_list_height.cjs");
 // Real Chrome smoke with synthetic A/B data over the generated static site.
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
@@ -302,6 +303,7 @@ async function ready() {
           overflow.fields.includes("current_vs_ibd_candidate_pct") && overflow.fields.includes("rs_percentile"),
           "Keep primary decision columns visible on every desktop");
       }
+      if (viewport.width === 1680) await assertDesktopListHeight(page,"#app [data-table-shell]");
       await page.evaluate(() => {
         window.BFIndustryRS = {
           status: () => "ready", industryForCode: () => "Software",
@@ -362,6 +364,7 @@ async function ready() {
       }
       const after = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
       assert(!after, "Industry view overflow at " + viewport.width);
+      if (viewport.width === 1680) await assertDesktopListHeight(page,"#app [data-industry-list]");
 
       // Re-sort groups so a CLOSED higher-RS industry precedes the expanded
       // group. Arrow navigation must skip its DOM-mounted hidden stock rows.

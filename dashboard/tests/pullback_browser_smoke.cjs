@@ -1,4 +1,5 @@
 "use strict";
+const {assertDesktopListHeight} = require("./desktop_list_height.cjs");
 const assert=require("node:assert/strict");
 const fs=require("node:fs"), http=require("node:http"), path=require("node:path");
 const {chromium}=require("playwright");
@@ -94,12 +95,16 @@ async function main(){
       assert.deepEqual(await codes(software),["U","MGNI"]);
       assert.equal(await software.locator("th button").count(),0);
       await software.locator('tr[data-code="MGNI"]').click();
+      if (width === 1360) await assertDesktopListHeight(page,"#pullback-view [data-industry-list]");
+      if (width === 390) assert(await panel.locator("[data-industry-list]").evaluate(el =>
+        Math.abs(parseFloat(getComputedStyle(el).maxHeight) - innerHeight*.58) <= 1));
       const toggle=panel.locator('[data-action="toggle-view"]');
       await toggle.click();
       assert.equal(await allPending.isVisible(),false);
       const stock=panel.locator("[data-view-stock]");
       const defaultOrder=await codes(stock);
       assert.deepEqual(defaultOrder,["MGNI","NEW","OLD","TEST","U"]);
+      if (width === 1360) await assertDesktopListHeight(page,"#pullback-view [data-view-stock]");
       for(const button of await stock.locator("thead button").all()){
         await button.click();
         assert.notEqual(await button.locator("..").getAttribute("aria-sort"),"none");

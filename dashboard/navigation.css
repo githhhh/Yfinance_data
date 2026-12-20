@@ -71,6 +71,15 @@
   }
 }
 @media (width > 760px) and (hover: hover) and (pointer: fine) {
+  /* Desktop uses all remaining vertical space. Mobile/touch Dock clearance
+     and its existing list height constraints are intentionally unchanged. */
+  .app-shell, .watch-layout { padding-bottom: 16px; }
+  [data-dashboard-view] :is(.table-shell, .watch-table-wrap) {
+    max-height: var(--stock-list-max-height, 60vh);
+  }
+  [data-dashboard-view] .industry-list {
+    max-height: var(--industry-list-max-height, 58vh);
+  }
   .dashboard-dock {
     left: env(safe-area-inset-left, 0px);
     top: 50%;

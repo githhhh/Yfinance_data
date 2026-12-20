@@ -21,6 +21,47 @@
     return [...panel.querySelectorAll(scrollSelectors)];
   }
 
+  // Size the active list from its actual document position, not a fixed vh
+  // cap. Keep a usable scroll area on short windows where controls already
+  // occupy most of the viewport; the outer page can scroll in that case.
+  function fitDesktopList(panel = panels.get(current)) {
+    if (!desktop.matches || !panel || panel.hidden) return;
+    const list = scrollContainers(panel).find(node => node.getClientRects().length);
+    if (!list) return;
+    const padding = parseFloat(getComputedStyle(panel).paddingBottom) || 0;
+    const footer = panel.querySelector(".footer-note")?.getBoundingClientRect().height || 0;
+    const viewport = document.documentElement.clientHeight;
+    const top = list.getBoundingClientRect().top + window.scrollY;
+    const height = Math.floor(Math.max(Math.min(240, viewport * .4), viewport - top - padding - footer));
+    const property = list.matches("[data-industry-list]") ? "--industry-list-max-height" : "--stock-list-max-height";
+    const value = height + "px";
+    if (panel.style.getPropertyValue(property) !== value) {
+      panel.style.setProperty(property, value);
+    }
+  }
+
+  // Panel size changes cover wrapping, fonts and detail panels. DOM changes
+  // also cover replacement of a list with an identically sized one and
+  // Stock/Industry visibility changes. Batch updates before the next paint.
+  let fitFrame = 0;
+  function scheduleListFit() {
+    if (!desktop.matches || fitFrame) return;
+    fitFrame = requestAnimationFrame(() => {
+      fitFrame = 0;
+      fitDesktopList();
+    });
+  }
+  const panelResize = new ResizeObserver(scheduleListFit);
+  const panelMutation = new MutationObserver(scheduleListFit);
+  function observeListLayout(panel) {
+    panelResize.disconnect();
+    panelMutation.disconnect();
+    if (!desktop.matches || !panel) return;
+    panelResize.observe(panel);
+    panelMutation.observe(panel, {childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"]});
+    fitDesktopList(panel);
+  }
+
   // Keep the visible row/group anchored if an asynchronous RS update reorders
   // a hidden list. Pixel position remains the fallback when no row is visible.
   const anchorSelector = "tr[data-code], tr[data-structure-code], [data-industry]";
@@ -70,6 +111,7 @@
     buttons.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.dockView === key)));
     if (updateUrl) history.replaceState(null, "", key === "pool" ? location.pathname + location.search : "#" + key);
     next.dispatchEvent(new Event("bf-view-shown"));
+    observeListLayout(next);
     const saved = positions.get(key);
     if (saved) {
       scrollContainers(next).forEach((list, index) => restoreList(list, saved.lists[index]));
@@ -95,6 +137,7 @@
 
   function syncLayout() {
     setOpen(!desktop.matches);
+    observeListLayout(panels.get(current));
   }
 
   handle.addEventListener("click", event => {
@@ -135,6 +178,7 @@
   });
   window.addEventListener("hashchange", () => activate(route(), false));
   desktop.addEventListener("change", syncLayout);
+  window.addEventListener("resize", scheduleListFit);
   syncLayout();
   activate(route(), false);
 })();
