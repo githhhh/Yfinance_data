@@ -247,3 +247,67 @@ def test_diagnostic_stale_anchor_does_not_delete_published_snapshot(monkeypatch,
         rs_snapshot.run(["FORM"])
 
     assert published.exists()
+
+
+def test_autonomous_source_pins_manifest_and_anchors_to_one_commit(monkeypatch):
+    import json
+    sha = "a" * 40
+    calls = []
+    lines = []
+    for i, value in enumerate(ANCHORS):
+        for j in range(5):
+            day = pd.Timestamp("2026-08-20") + pd.Timedelta(days=i * 5 + j)
+            lines.append(f"{day.strftime('%Y%m%d')}T,0,1000,0,{value},0")
+
+    def remote(url):
+        calls.append(url)
+        if url == rs_snapshot.RS_COMMIT_URL:
+            return json.dumps([{"sha": sha}])
+        if url.endswith("/rs_meta.json"):
+            return json.dumps({"schema_version": 1, "market_session": "2026-09-23"})
+        return "\n".join(lines)
+
+    monkeypatch.setattr(rs_snapshot, "read_remote_text", remote)
+    assert rs_snapshot.fetch_rsrating_anchors() == (ANCHORS, date(2026, 9, 23))
+    assert calls == [
+        rs_snapshot.RS_COMMIT_URL,
+        f"{rs_snapshot.RS_RAW_BASE}/{sha}/output/rs_meta.json",
+        f"{rs_snapshot.RS_RAW_BASE}/{sha}/output/RSRATING.csv",
+    ]
+
+
+def test_manifest_mismatch_fails_closed(monkeypatch):
+    import json
+    monkeypatch.setattr(rs_snapshot, "read_remote_text", lambda url:
+        json.dumps([{"sha": "a" * 40}]) if url == rs_snapshot.RS_COMMIT_URL
+        else json.dumps({"schema_version": 1, "market_session": "2026-09-24"})
+        if url.endswith("rs_meta.json") else "ignored")
+    monkeypatch.setattr(rs_snapshot, "parse_rsrating_csv", lambda _: (ANCHORS, date(2026, 9, 23)))
+    with pytest.raises(rs_snapshot.RSSnapshotError, match="differs"):
+        rs_snapshot.fetch_rsrating_anchors()
+
+
+def test_failed_first_fetch_retries_same_day(monkeypatch, tmp_path):
+    monkeypatch.setattr(rs_snapshot, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(rs_snapshot, "CACHE_PATH", tmp_path / "new-source-cache.json")
+    today = date(2026, 9, 24)
+    def fail():
+        raise OSError("not published yet")
+    monkeypatch.setattr(rs_snapshot, "fetch_rsrating_anchors", fail)
+    with pytest.raises(rs_snapshot.RSSnapshotError):
+        rs_snapshot.get_rsrating_anchors(today)
+    monkeypatch.setattr(rs_snapshot, "fetch_rsrating_anchors", lambda: (ANCHORS, today))
+    assert rs_snapshot.get_rsrating_anchors(today) == (ANCHORS, today, "remote")
+
+
+def test_publication_rejects_anchor_newer_than_local_history(monkeypatch, tmp_path):
+    idx = pd.bdate_range("2026-09-18", periods=5)
+    data = {"^GSPC": pd.DataFrame({"Close": range(100, 105)}, index=idx)}
+    pkl = tmp_path / "stock_data_240926_1d.pkl"
+    with pkl.open("wb") as fh:
+        pickle.dump(data, fh)
+    monkeypatch.setattr(rs_snapshot, "get_rsrating_anchors",
+                        lambda: (ANCHORS, date(2026, 9, 25), "remote"))
+    monkeypatch.setattr(rs_snapshot, "RESULTS_DIR", tmp_path)
+    with pytest.raises(rs_snapshot.RSSnapshotError, match="absent from benchmark"):
+        rs_snapshot.run(["^GSPC"], pkl_path=pkl)

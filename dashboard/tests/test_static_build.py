@@ -374,10 +374,10 @@ def test_static_site_build_is_self_contained(tmp_path: Path) -> None:
     assert "C_RANK" not in app
 
     runtime = (output / "rs_runtime.js").read_text(encoding="utf-8")
-    assert "Fred6725 / rs-log" in runtime
-    assert "https://github.com/Fred6725/rs-log" in runtime
-    assert "api.github.com/repos/Fred6725/rs-log/commits" in runtime
-    assert "raw.githubusercontent.com/Fred6725/rs-log" in runtime
+    assert "githhhh / rs-log" in runtime
+    assert "https://github.com/githhhh/rs-log" in runtime
+    assert "api.github.com/repos/githhhh/rs-log/commits" in runtime
+    assert "raw.githubusercontent.com/githhhh/rs-log" in runtime
     assert "Reference only; never used by Pool, Gate, Top3 or default ordering." in runtime
     assert "Older than Pool" in runtime
     assert "Newer than Pool" in runtime

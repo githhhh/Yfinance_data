@@ -53,9 +53,10 @@ async function main(){
       let poolRequests=0,rsRequests=0,releaseRS;
       const rsGate=new Promise(resolve=>{releaseRS=resolve});
       page.on("request",r=>{if(r.url().endsWith("/data/dashboard.json"))poolRequests++});
-      await page.route("**/repos/Fred6725/rs-log/commits?**",async route=>{
+      await page.route("**/repos/githhhh/rs-log/commits?**",async route=>{
         rsRequests++;await rsGate;return route.fulfill({json:[{sha:"pullback-rs",commit:{committer:{date:"2026-12-11T00:00:00Z"}}}]});
       });
+      await page.route("**/rs-log/pullback-rs/output/rs_meta.json", route=>route.fulfill({json:{schema_version:1,market_session:"2026-12-10",generated_at:"2026-12-10T23:00:00Z",stock_count:Object.keys(classes).length,industry_count:4}}));
       await page.route("**/rs-log/pullback-rs/output/rs_stocks.csv",route=>route.fulfill({body:stockCsv}));
       await page.route("**/rs-log/pullback-rs/output/rs_industries.csv",route=>route.fulfill({body:industryCsv}));
       await page.route("**/data/pullback_confirm.json",route=>route.fulfill({json:fixture}));
@@ -142,7 +143,7 @@ async function main(){
       await page.close();
     }
     const page=await browser.newPage();
-    await page.route("**/repos/Fred6725/rs-log/commits?**",route=>route.fulfill({status:503}));
+    await page.route("**/repos/githhhh/rs-log/commits?**",route=>route.fulfill({status:503}));
     await page.route("**/data/pullback_confirm.json",route=>route.fulfill({json:{default_period:"complete",
       complete:{available:false,date:"2026-12-04",groups:[],snapshot_industries:{},members:{pending:[],current:[],previous:null}},
       midweek:{available:true,date:"2026-12-10",groups:[],snapshot_industries:{WAIT:"Original Industry"},members:{pending:["WAIT"],current:[],previous:null}}
@@ -165,8 +166,9 @@ async function main(){
     // use the frozen taxonomy, still preserving the valid individual ratings.
     for(const hasClassification of [true,false]){
       const partial=await browser.newPage({viewport:{width:320,height:760}});
-      await partial.route("**/repos/Fred6725/rs-log/commits?**",route=>route.fulfill({json:[{sha:"pullback-partial",commit:{committer:{date:"2026-12-11T00:00:00Z"}}}]}));
+      await partial.route("**/repos/githhhh/rs-log/commits?**",route=>route.fulfill({json:[{sha:"pullback-partial",commit:{committer:{date:"2026-12-11T00:00:00Z"}}}]}));
       const csv=hasClassification?stockCsv:stockCsv.split("\n").map(line=>line.slice(0,line.lastIndexOf(","))).join("\n");
+      await partial.route("**/rs-log/pullback-partial/output/rs_meta.json", route=>route.fulfill({json:{schema_version:1,market_session:"2026-12-10",generated_at:"2026-12-10T23:00:00Z",stock_count:Object.keys(classes).length,industry_count:4}}));
       await partial.route("**/rs-log/pullback-partial/output/rs_stocks.csv",route=>route.fulfill({body:csv}));
       await partial.route("**/rs-log/pullback-partial/output/rs_industries.csv",route=>route.fulfill({status:503}));
       await partial.route("**/data/pullback_confirm.json",route=>route.fulfill({json:fixture}));
@@ -187,7 +189,7 @@ async function main(){
     // including the unavailable-reference case (no invented industry rating).
     const live=JSON.parse(fs.readFileSync(path.join(root,"data/pullback_confirm.json"),"utf8"));
     const livePage=await browser.newPage({viewport:{width:320,height:760}});
-    await livePage.route("**/repos/Fred6725/rs-log/commits?**",route=>route.fulfill({status:503}));
+    await livePage.route("**/repos/githhhh/rs-log/commits?**",route=>route.fulfill({status:503}));
     await livePage.goto(url+"#pullback");
     const lp=livePage.locator("#pullback-view");
     await livePage.waitForFunction(()=>document.querySelector("#pullback-view [data-secondary-rs-info]")?.textContent.startsWith("RS unavailable"));

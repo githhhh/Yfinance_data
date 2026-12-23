@@ -143,14 +143,15 @@ async function ready() {
         poolRequests++;
         return route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify(payload)});
       });
-      await page.route("**/repos/Fred6725/rs-log/commits?**", route => {
+      await page.route("**/repos/githhhh/rs-log/commits?**", route => {
         rsRequests++;
         return route.fulfill({json: [{sha: "fixture-sha", commit: {committer: {date: "2026-10-15T00:00:00Z"}}}]});
       });
-      await page.route("**/Fred6725/rs-log/fixture-sha/output/rs_stocks.csv", route => route.fulfill({
+      await page.route("**/githhhh/rs-log/fixture-sha/output/rs_meta.json", route=>route.fulfill({json:{schema_version:1,market_session:"2026-10-14",generated_at:"2026-10-14T23:00:00Z",stock_count:payload.views.midweek.rows.length,industry_count:1}}));
+      await page.route("**/githhhh/rs-log/fixture-sha/output/rs_stocks.csv", route => route.fulfill({
         body: "Ticker,Percentile,1M_RS_Percentile,3M_RS_Percentile,6M_RS_Percentile,Industry\n" + payload.views.midweek.rows.map(r => r.code + ",96,92,91,90,Software").join("\n")
       }));
-      await page.route("**/Fred6725/rs-log/fixture-sha/output/rs_industries.csv", route => route.fulfill({
+      await page.route("**/githhhh/rs-log/fixture-sha/output/rs_industries.csv", route => route.fulfill({
         body: 'Industry,Percentile,Tickers\nSoftware,92,"' + payload.views.midweek.rows.map(r => r.code).join(",") + '"'
       }));
       await page.route("**/data/pool_exit_watch.json", route => {
@@ -475,10 +476,11 @@ async function ready() {
           midweek_fallback:false, structure:{status:"EMPTY",rows:[]}
         }});
       });
-      await page.route("**/repos/Fred6725/rs-log/commits?**", route => {
+      await page.route("**/repos/githhhh/rs-log/commits?**", route => {
         rsRequests++;
         return route.fulfill({json:[{sha:"recovered",commit:{committer:{date:"2026-10-15T00:00:00Z"}}}]});
       });
+      await page.route("**/rs-log/recovered/output/rs_meta.json", route=>route.fulfill({json:{schema_version:1,market_session:"2026-10-14",generated_at:"2026-10-14T23:00:00Z",stock_count:payload.views.midweek.rows.filter(r=>r.code!=="BELOWOUT").length,industry_count:1}}));
       await page.route("**/rs-log/recovered/output/rs_stocks.csv", route => route.fulfill({
         body:"Ticker,Percentile,1M_RS_Percentile,3M_RS_Percentile,6M_RS_Percentile,Industry\n"+
           payload.views.midweek.rows.filter(r=>r.code!=="BELOWOUT").map(r=>
@@ -640,7 +642,7 @@ async function ready() {
       // A valid unavailable snapshot is a successful fetch, not a network error.
       const unavailable = await browser.newPage({viewport:{width:844,height:390},hasTouch:true,isMobile:true});
       let unavailableRequests=0;
-      await unavailable.route("**/repos/Fred6725/rs-log/commits?**", route => route.fulfill({status:503}));
+      await unavailable.route("**/repos/githhhh/rs-log/commits?**", route => route.fulfill({status:503}));
       await unavailable.route("**/data/pool_exit_watch.json", route => {
         unavailableRequests++;
         return route.fulfill({json:{available:false,dates:{},complete:[],midweek:[],
@@ -672,10 +674,11 @@ async function ready() {
     await page.route("**/data/pool_exit_watch.json", route=>route.fulfill({
       json:{available:true,dates:{},complete:[],midweek:[],structure:{status:"EMPTY",rows:[]}}
     }));
-    await page.route("**/repos/Fred6725/rs-log/commits?**", async route=>{
+    await page.route("**/repos/githhhh/rs-log/commits?**", async route=>{
       rsRequests++; await rsGate;
       await route.fulfill({json:[{sha:"delayed",commit:{committer:{date:"2026-10-15T00:00:00Z"}}}]});
     });
+    await page.route("**/rs-log/delayed/output/rs_meta.json", route=>route.fulfill({json:{schema_version:1,market_session:"2026-10-14",generated_at:"2026-10-14T23:00:00Z",stock_count:longPayload.views.midweek.rows.length,industry_count:1}}));
     await page.route("**/rs-log/delayed/output/rs_stocks.csv", route=>route.fulfill({
       body:"Ticker,Percentile,1M_RS_Percentile,3M_RS_Percentile,6M_RS_Percentile,Industry\n"+
         longPayload.views.midweek.rows.map(r=>r.code+",95,90,85,80,Software").join("\n")
