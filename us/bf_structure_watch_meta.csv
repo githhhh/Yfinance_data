@@ -1,2 +1,2 @@
 ﻿snapshot_date,snapshot_kind,bf_version,pool_sha256,csv_sha256,status,pre_breakout_alert_min_pct,scanned_count,excluded_count,failed_count,failure_details
-2026-12-23,midweek,0.0.3,e2f9ad0be8d1a731b2ba0b3802cea6a6c2087afb1e33a87d854e01b99c3157af,12c63e59c1333440262717e27b48810d6d229ecb8fb12f22b28acc720cd37633,COMPLETE,-3.0,718,0,0,
+2026-12-24,midweek,0.0.3,d6ba754d9e11671a6c8f938990a4ca28cb6b0e12490a85f99f89120b1dbad681,0de8a81b21447a9e9f4c319a91876f00c12b796bc732c21c538b032935fe6096,COMPLETE,-3.0,721,0,0,
