@@ -141,11 +141,12 @@ const waitForServer = async () => {
       let watchRequests=0, poolRequests=0, rsRequests=0;
       let releaseRS;
       const rsGate=new Promise(resolve=>{releaseRS=resolve});
-      await page.route("**/repos/Fred6725/rs-log/commits?**",async route=>{
+      await page.route("**/repos/githhhh/rs-log/commits?**",async route=>{
         rsRequests++;
         await rsGate;
         return route.fulfill({json:[{sha:"watch-rs",commit:{committer:{date:"2026-11-10T00:00:00Z"}}}]});
       });
+      await page.route("**/rs-log/watch-rs/output/rs_meta.json", route=>route.fulfill({json:{schema_version:1,market_session:"2026-11-09",generated_at:"2026-11-09T23:00:00Z",stock_count:6,industry_count:1}}));
       await page.route("**/rs-log/watch-rs/output/rs_stocks.csv",route=>route.fulfill({
         body:"Ticker,Percentile,1M_RS_Percentile,3M_RS_Percentile,6M_RS_Percentile,Industry\nCONFIRM,90,90,90,90,Software\nDUAL,25,25,25,25,Software\nENDED,99,99,99,99,Software\nNEAR,7,7,7,7,Software\nWAIT,85,85,85,85,Software\nNOOBS,,90,90,90,Software"
       }));

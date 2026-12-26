@@ -18,12 +18,15 @@ CSS = (DASH / "styles.css").read_text(encoding="utf-8")
 TABLE = (DASH / "table_enhancements.js").read_text(encoding="utf-8")
 
 
-def test_reference_uses_fred6725_same_commit_without_changing_pool() -> None:
-    assert "Fred6725/rs-log" in RS
+def test_reference_uses_own_rs_same_commit_without_changing_pool() -> None:
+    assert "githhhh/rs-log" in RS
     assert "output/rs_stocks.csv" in RS
     assert "output/rs_industries.csv" in RS
     assert "INDUSTRY_CSV_URL(sha)" in RS
     assert "CSV_URL(sha)" in RS
+    assert "META_URL(sha)" in RS
+    assert "path=output/rs_meta.json" in RS
+    assert "sourceDate = meta.market_session" in RS
     assert "parseIndustries(await industryResponse.text())" in RS
     assert 'app.dispatchEvent(new CustomEvent("bf-rs-updated"))' in RS
     assert "status: \"error\"" in RS

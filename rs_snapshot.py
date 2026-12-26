@@ -16,6 +16,7 @@ import json
 import math
 import os
 import pickle
+import re
 import sys
 import tempfile
 import urllib.request
@@ -27,8 +28,9 @@ import pandas as pd
 
 RESULTS_DIR = Path("results_pkl")
 CACHE_DIR = Path("output/rs_snapshot_cache")
-CACHE_PATH = CACHE_DIR / "rsrating_cache.json"
-RSRATING_URL = "https://raw.githubusercontent.com/Fred6725/rs-log/main/output/RSRATING.csv"
+CACHE_PATH = CACHE_DIR / "rsrating_githhhh_v1.json"
+RS_COMMIT_URL = "https://api.github.com/repos/githhhh/rs-log/commits?path=output/rs_meta.json&per_page=1"
+RS_RAW_BASE = "https://raw.githubusercontent.com/githhhh/rs-log"
 REFERENCE_TICKER = "^GSPC"
 LOOKBACKS = (63, 126, 189, 252)
 WEIGHTS = (0.4, 0.2, 0.2, 0.2)
@@ -169,21 +171,41 @@ def cached_anchors(cache: dict) -> tuple[list[float], date]:
     return anchors, source_date
 
 
+def read_remote_text(url: str) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": "Yfinance_data-rs-snapshot/1.0"})
+    with urllib.request.urlopen(req, timeout=15) as response:
+        return response.read().decode("utf-8")
+
+
+def fetch_rsrating_anchors() -> tuple[list[float], date]:
+    commits = json.loads(read_remote_text(RS_COMMIT_URL))
+    sha = commits[0]["sha"] if isinstance(commits, list) and commits else ""
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise RSSnapshotError("Missing RS publication commit")
+    base = f"{RS_RAW_BASE}/{sha}/output"
+    meta = json.loads(read_remote_text(f"{base}/rs_meta.json"))
+    if meta.get("schema_version") != 1:
+        raise RSSnapshotError("Invalid RS publication manifest")
+    anchors, source_date = parse_rsrating_csv(read_remote_text(f"{base}/RSRATING.csv"))
+    if source_date.isoformat() != meta.get("market_session"):
+        raise RSSnapshotError("RSRATING date differs from publication manifest")
+    return anchors, source_date
+
+
 def get_rsrating_anchors(today: date | None = None) -> tuple[list[float], date, str]:
     today = today or date.today()
     cache = read_cache()
     if cache.get("last_check_date") == today.isoformat():
-        anchors, source_date = cached_anchors(cache)
-        return anchors, source_date, "cache"
+        try:
+            anchors, source_date = cached_anchors(cache)
+            return anchors, source_date, "cache"
+        except RSSnapshotError:
+            pass  # retry when the first fetch failed and no valid cache exists
 
     attempted = dict(cache)
     attempted["last_check_date"] = today.isoformat()
     try:
-        req = urllib.request.Request(
-            RSRATING_URL, headers={"User-Agent": "Yfinance_data-rs-snapshot/1.0"}
-        )
-        with urllib.request.urlopen(req, timeout=15) as response:
-            anchors, source_date = parse_rsrating_csv(response.read().decode("utf-8"))
+        anchors, source_date = fetch_rsrating_anchors()
         attempted.update({"anchors": anchors, "source_date": source_date.isoformat()})
         write_cache(attempted)
         return anchors, source_date, "remote"
@@ -401,7 +423,11 @@ def run(tickers: Sequence[str] | None = None, pkl_path: Path | None = None) -> P
     publishing = tickers is None
     try:
         anchors, source_date, source = get_rsrating_anchors()
-        anchor = normalize_anchor_date(source_date, sessions)
+        # The autonomous producer records the actual completed market session.
+        # Do not reinterpret a date (especially a newer anchor) as an older bar.
+        if source_date not in sessions:
+            raise RSSnapshotError("RS anchor market session is absent from benchmark history")
+        anchor = source_date
         age = anchor_age(anchor, sessions)
     except Exception:
         if publishing:

@@ -478,7 +478,7 @@
 
   function rsTitle(row) {
     const meta = data?.meta?.rs_reference || {};
-    const source = meta.source || "Fred6725/rs-log";
+    const source = meta.source || "githhhh/rs-log";
     const poolDate = expectedMarketDate();
     const sourceDate = meta.market_date || null;
     const current = num(row?.rs_percentile);
@@ -1173,7 +1173,7 @@
   }
 
   function footerHtml() {
-    return `<div class="footer-note">Static snapshot · source: Yfinance_data authoritative BreakoutFollow pool · RS reference: Fred6725/rs-log</div>`;
+    return `<div class="footer-note">Static snapshot · source: Yfinance_data authoritative BreakoutFollow pool · RS reference: githhhh/rs-log</div>`;
   }
 
 

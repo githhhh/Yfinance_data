@@ -4,11 +4,12 @@
   const app = document.getElementById("app");
   if (!app) return;
 
-  const RS_SOURCE = "Fred6725 / rs-log";
-  const RS_SOURCE_URL = "https://github.com/Fred6725/rs-log";
-  const COMMIT_URL = "https://api.github.com/repos/Fred6725/rs-log/commits?path=output/rs_stocks.csv&per_page=1";
-  const CSV_URL = (sha) => `https://raw.githubusercontent.com/Fred6725/rs-log/${sha}/output/rs_stocks.csv`;
-  const INDUSTRY_CSV_URL = (sha) => `https://raw.githubusercontent.com/Fred6725/rs-log/${sha}/output/rs_industries.csv`;
+  const RS_SOURCE = "githhhh / rs-log";
+  const RS_SOURCE_URL = "https://github.com/githhhh/rs-log";
+  const COMMIT_URL = "https://api.github.com/repos/githhhh/rs-log/commits?path=output/rs_meta.json&per_page=1";
+  const META_URL = (sha) => `https://raw.githubusercontent.com/githhhh/rs-log/${sha}/output/rs_meta.json`;
+  const CSV_URL = (sha) => `https://raw.githubusercontent.com/githhhh/rs-log/${sha}/output/rs_stocks.csv`;
+  const INDUSTRY_CSV_URL = (sha) => `https://raw.githubusercontent.com/githhhh/rs-log/${sha}/output/rs_industries.csv`;
 
   // Contract: Reference only; never used by Pool, Gate, Top3 or default ordering.
   let dashboard = null;
@@ -52,89 +53,16 @@
     return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
   }
 
-  function shiftDate(value, days) {
-    const date = parseDateKey(value);
-    if (!date) return null;
-    date.setUTCDate(date.getUTCDate() + days);
-    return dateKey(date);
-  }
-
-  function nthWeekday(year, month, weekday, occurrence) {
-    const first = new Date(Date.UTC(year, month - 1, 1));
-    const offset = (weekday - first.getUTCDay() + 7) % 7;
-    first.setUTCDate(1 + offset + (occurrence - 1) * 7);
-    return dateKey(first);
-  }
-
-  function lastWeekday(year, month, weekday) {
-    const last = new Date(Date.UTC(year, month, 0));
-    const offset = (last.getUTCDay() - weekday + 7) % 7;
-    last.setUTCDate(last.getUTCDate() - offset);
-    return dateKey(last);
-  }
-
-  function easterSunday(year) {
-    const a = year % 19;
-    const b = Math.floor(year / 100);
-    const c = year % 100;
-    const d = Math.floor(b / 4);
-    const e = b % 4;
-    const f = Math.floor((b + 8) / 25);
-    const g = Math.floor((b - f + 1) / 3);
-    const h = (19 * a + b - d - g + 15) % 30;
-    const i = Math.floor(c / 4);
-    const k = c % 4;
-    const l = (32 + 2 * e + 2 * i - h - k) % 7;
-    const m = Math.floor((a + 11 * h + 22 * l) / 451);
-    const month = Math.floor((h + l - 7 * m + 114) / 31);
-    const day = ((h + l - 7 * m + 114) % 31) + 1;
-    return dateKey(new Date(Date.UTC(year, month - 1, day)));
-  }
-
-  function observedFixedHoliday(year, month, day) {
-    const key = dateKey(new Date(Date.UTC(year, month - 1, day)));
-    const weekday = parseDateKey(key)?.getUTCDay();
-    if (weekday === 6) return shiftDate(key, -1);
-    if (weekday === 0) return shiftDate(key, 1);
-    return key;
-  }
-
-  function marketHolidayDates(year) {
-    const holidays = new Set();
-    const newYear = dateKey(new Date(Date.UTC(year, 0, 1)));
-    const newYearWeekday = parseDateKey(newYear)?.getUTCDay();
-    if (newYearWeekday === 0) holidays.add(shiftDate(newYear, 1));
-    else if (newYearWeekday !== 6) holidays.add(newYear);
-
-    holidays.add(nthWeekday(year, 1, 1, 3)); // Martin Luther King Jr. Day
-    holidays.add(nthWeekday(year, 2, 1, 3)); // Presidents' Day
-    holidays.add(shiftDate(easterSunday(year), -2)); // Good Friday
-    holidays.add(lastWeekday(year, 5, 1)); // Memorial Day
-    holidays.add(observedFixedHoliday(year, 6, 19)); // Juneteenth
-    holidays.add(observedFixedHoliday(year, 7, 4)); // Independence Day
-    holidays.add(nthWeekday(year, 9, 1, 1)); // Labor Day
-    holidays.add(nthWeekday(year, 11, 4, 4)); // Thanksgiving
-    holidays.add(observedFixedHoliday(year, 12, 25)); // Christmas
-    return holidays;
-  }
-
-  function isMarketSessionDate(value) {
-    const date = parseDateKey(value);
-    if (!date) return false;
-    const weekday = date.getUTCDay();
-    if (weekday === 0 || weekday === 6) return false;
-    return !marketHolidayDates(date.getUTCFullYear()).has(value);
-  }
-
-  function marketSessionDateForCommit(isoTimestamp) {
-    // rs-log may still run on a weekend/NYSE holiday. Its prices then represent
-    // the most recent completed US session, not the GitHub publication date.
-    let candidate = nyDate(isoTimestamp);
-    for (let attempts = 0; candidate && attempts < 10; attempts += 1) {
-      if (isMarketSessionDate(candidate)) return candidate;
-      candidate = shiftDate(candidate, -1);
+  function parseManifest(meta, publishedDate) {
+    const session = parseDateKey(meta?.market_session);
+    if (meta?.schema_version !== 1 || !session || dateKey(session) !== meta.market_session
+        || meta.market_session > publishedDate
+        || typeof meta.generated_at !== "string" || !Number.isFinite(Date.parse(meta.generated_at))
+        || !Number.isSafeInteger(meta.stock_count) || meta.stock_count <= 0
+        || !Number.isSafeInteger(meta.industry_count) || meta.industry_count <= 0) {
+      throw new Error("RS publication manifest is invalid");
     }
-    return null;
+    return meta;
   }
 
   function clockTime(value) {
@@ -675,19 +603,24 @@
       if (!sha || !timestamp) throw new Error("RS metadata is incomplete");
 
       const publishedDate = nyDate(timestamp);
-      const sourceDate = marketSessionDateForCommit(timestamp);
-      if (!publishedDate || !sourceDate) throw new Error("RS publication date is invalid");
+      if (!publishedDate) throw new Error("RS publication date is invalid");
 
-      const [csvResponse, industryResponse] = await Promise.all([
+      const [metaResponse, csvResponse, industryResponse] = await Promise.all([
+        fetch(META_URL(sha), { cache: "force-cache" }),
         fetch(CSV_URL(sha), { cache: "force-cache" }),
         fetch(INDUSTRY_CSV_URL(sha), { cache: "force-cache" }).catch(() => null),
       ]);
+      if (!metaResponse.ok) throw new Error(`RS manifest HTTP ${metaResponse.status}`);
+      const meta = parseManifest(await metaResponse.json(), publishedDate);
+      const sourceDate = meta.market_session;
       if (!csvResponse.ok) throw new Error(`RS CSV HTTP ${csvResponse.status}`);
       const stockRatings = parseRatings(await csvResponse.text());
+      if (stockRatings.size !== meta.stock_count) throw new Error("RS stock count differs from manifest");
       // Both snapshots are pinned to one repository commit. Industry failures do not hide stocks.
       try {
         if (!industryResponse?.ok) throw new Error(`Industry RS HTTP ${industryResponse?.status ?? "unavailable"}`);
         const parsed = parseIndustries(await industryResponse.text());
+        if (parsed.ratings.size !== meta.industry_count) throw new Error("RS industry count differs from manifest");
         industries = { status: "ready", ...parsed, error: null };
       } catch (industryError) {
         industries = {

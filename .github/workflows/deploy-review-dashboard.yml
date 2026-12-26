@@ -17,6 +17,8 @@ on:
       - 'dashboard/**'
       - 'yfinance_data/**'
       - 'bf_snapshot.py'
+      - 'rs_snapshot.py'
+      - 'tests/test_rs_snapshot.py'
       - '.github/workflows/deploy-review-dashboard.yml'
   push:
     branches: [main]
@@ -34,6 +36,8 @@ on:
       - 'dashboard/**'
       - 'yfinance_data/**'
       - 'bf_snapshot.py'
+      - 'rs_snapshot.py'
+      - 'tests/test_rs_snapshot.py'
       - '.github/workflows/deploy-review-dashboard.yml'
   workflow_dispatch:
 
@@ -79,6 +83,7 @@ jobs:
           node --check dashboard/watch_runtime.js
           node --check dashboard/pullback_runtime.js
           node dashboard/tests/review_ui_contract.cjs
+          node dashboard/tests/rs_reference_contract.cjs
           python -m py_compile dashboard/build_static.py
 
       - name: Validate authoritative pool projection
@@ -86,7 +91,7 @@ jobs:
           python dashboard/self_check.py \
             --csv us/breakout_follow_pool.csv \
             --midweek-csv us/breakout_follow_pool_midweek.csv
-          python -m pytest dashboard/tests -q
+          python -m pytest dashboard/tests tests/test_rs_snapshot.py -q
 
       - name: Build static dashboard
         env:
