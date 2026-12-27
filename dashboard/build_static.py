@@ -672,6 +672,8 @@ def build_site(
     pullback_payload = build_pullback_confirm_payload(
         PROJECT_ROOT, complete_path, midweek_path, payload["meta"], payload["default_period"],
     )
+    from dashboard.services.pullback_review import enrich
+    enrich(PROJECT_ROOT, pullback_payload)
     (data_dir / "pullback_confirm.json").write_text(
         json.dumps(pullback_payload, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",
