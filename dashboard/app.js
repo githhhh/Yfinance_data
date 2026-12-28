@@ -478,19 +478,18 @@
 
   function rsTitle(row) {
     const meta = data?.meta?.rs_reference || {};
-    const source = meta.source || "githhhh/rs-log";
     const poolDate = expectedMarketDate();
     const sourceDate = meta.market_date || null;
     const current = num(row?.rs_percentile);
 
     if (current === null) {
       if (!meta.available) {
-        return `RS N/A\nSource: ${source}\nPublic reference unavailable.`;
+        return `RS N/A\nPublic reference unavailable.`;
       }
       if (!poolDate || sourceDate !== poolDate) {
-        return `RS N/A\nSource: ${source}\nRS market date: ${sourceDate || "N/A"}\nPool market date: ${poolDate || "N/A"}\nExact trading-date match required.`;
+        return `RS N/A\nRS market date: ${sourceDate || "N/A"}\nPool market date: ${poolDate || "N/A"}\nExact trading-date match required.`;
       }
-      return `RS N/A\nSource: ${source}\nTicker is not present in the current public RS dataset.`;
+      return `RS N/A\nTicker is not present in the current public RS dataset.`;
     }
 
     return [
@@ -499,7 +498,6 @@
       `3M ago: ${num(row.rs_3m_percentile) ?? "N/A"}`,
       `6M ago: ${num(row.rs_6m_percentile) ?? "N/A"}`,
       `Market date: ${sourceDate || "N/A"}`,
-      `Source: ${source}`,
       "IBD-style reference; not official IBD RS and not a ranking gate.",
     ].join("\n");
   }
@@ -1173,7 +1171,7 @@
   }
 
   function footerHtml() {
-    return `<div class="footer-note">Static snapshot · source: Yfinance_data authoritative BreakoutFollow pool · RS reference: githhhh/rs-log</div>`;
+    return `<div class="footer-note">Static snapshot · source: Yfinance_data authoritative BreakoutFollow pool</div>`;
   }
 
 

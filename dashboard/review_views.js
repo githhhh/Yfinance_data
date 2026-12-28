@@ -76,7 +76,7 @@
     emptyText="No matching records.", emptyGroupText="No matching records.", loading=false,
     notice="", label="Industry review results", rating=stockRS}) {
     const wrap = content => `<div class="industry-list" data-industry-list tabindex="0" aria-label="${esc(label)}">${content}</div>`;
-    if (loading) return wrap('<div class="industry-notice" role="status">Loading rs-log industry reference…</div>');
+    if (loading) return wrap('<div class="industry-notice" role="status">Loading industry reference…</div>');
     if (!groups.length) return wrap(`<div class="no-results">${esc(emptyText)}</div>`);
     return wrap(`${notice ? `<div class="industry-notice" role="status">${esc(notice)}</div>` : ""}
       ${groups.map(group => {

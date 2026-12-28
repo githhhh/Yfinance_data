@@ -101,7 +101,7 @@
     const info=panel.querySelector("[data-secondary-rs-info]");
     if(daily){
       info.textContent=available?"RS · "+view.date+(view.missing?" · No data "+view.missing:""):"Daily unavailable";
-      info.title="Snapshot RS from rs-log. Ratings below 85 can remain until week-end.";
+      info.title="Snapshot RS. Ratings below 85 can remain until week-end.";
     }
     date.textContent=view?.comparison_date ? view.comparison_date+" → "+view.date : view?.date||weekly.date||"";
     if (view?.baseline_date) date.textContent+=" · Pending baseline "+view.baseline_date;
