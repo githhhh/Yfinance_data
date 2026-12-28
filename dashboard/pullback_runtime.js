@@ -11,6 +11,7 @@
   const state = views.createState("INDUSTRY");
   let frame="weekly", status="confirm", syncSort;
   const modes = {daily:"STOCK",weekly:"INDUSTRY"};
+  const statuses = {daily:"confirm",weekly:"confirm"};
   const prefsByKey = new Map();
   const key = () => [frame,period.value,status].join("/");
   function active(){
@@ -27,7 +28,8 @@
   // Use frozen code membership, not historical sector/industry labels, for all
   // event comparisons. Reclassification changes only the display grouping.
   function membership(view, kind) {
-    const {pending,current,previous} = view.members;
+    const {pending,current} = view.members;
+    const previous=frame==="weekly"?view.members.previous:null;
     const p = new Set(pending), c = new Set(current), prior = new Set(previous || []);
     return [...new Set([...current,...(previous || []),...pending])].map(code => {
       const now=c.has(code), before=prior.has(code);
@@ -61,6 +63,11 @@
   // Use one classification system for the entire display, including Stock.
   // During loading or a total classification outage, frozen facts remain usable.
   function classification(view, universe) {
+    if (frame==="daily") {
+      const industryFor=code=>view.snapshot_industries?.[code]||"Unclassified";
+      const industryRS=name=>view.industry_rs?.[name]??null;
+      return {provider:{industryForCode:industryFor,industryRS},industryFor,fallback:false};
+    }
     const provider=window.BFIndustryRS;
     const status=provider?.status?.();
     const industryFor=code=>provider?.industryForCode?.(code)||"Unclassified";
@@ -110,24 +117,24 @@
     if (fallback && universe.length) info.textContent+=" · Snapshot industries";
 
     const rating=code=>daily?view?.facts?.[code]?.rs??null:table.rsValue(code);
-    const line=code=>weekly.lines?.[code];
+    const line=code=>snapshot.lines?.[kind]?.[code];
     const facts=code=>view?.facts?.[code]?.[status];
     const columns=[
       ["code","Code"],["rs","RS"],["line","RS 52W","Distance from the prior 52-week RS Line high vs. SPX."],
       ...(daily?[["gain","Gain","Price advance from the prior low to the swing high."],
-        ["depth","Depth","Maximum decline from the swing high."],["dry","Dry"],
+        ["depth","Depth","Maximum decline from the swing high."],["dry","Dry",views.dryScoreHelp],
         waiting?["to_trigger","To trigger"]:["confirm_date","Confirm"]]:
         [...(waiting?[]:[["change","Change"]]),["industry","Industry"]])
     ];
     const cell=(row,field)=>{
       const c=row.code, f=facts(c), l=line(c);
       switch(field){
-        case "code": return daily && !waiting && !row.current ? c+" · "+changeLabels[row.change] : c;
+        case "code": return c;
         case "rs": return views.rsText(rating(c));
         case "line": return !l?"—":l.age===0?"HIGH":pct(l.distance)+(l.age?" · "+l.age+"D":"");
         case "change": return changeLabels[row.change]||"—";
         case "industry": return industryFor(c);
-        case "dry": return f?f.dry+"/3":"—";
+        case "dry": return views.dryScoreText(f?.dry);
         case "depth": return f?pct(f.depth)+" · "+f.length+"D":"—";
         case "confirm_date": return f?f.confirm_date.slice(5).replace("-","/"):"—";
         default: return pct(f?.[field]);
@@ -166,7 +173,7 @@
       const rows=group.rows;
       return {...group,pending_count:rows.filter(row=>row.pending).length,
         count:rows.filter(row=>row.current).length,
-        previous_count:view.members.previous===null?null:rows.filter(row=>row.previous).length,
+        previous_count:(daily||view.members.previous===null)?null:rows.filter(row=>row.previous).length,
         added:rows.filter(row=>row.change==="added").length,removed:rows.filter(row=>row.change==="removed").length,
         rows:rows.filter(visible)};
     },provider).filter(g=>g.rows.length);
@@ -204,7 +211,9 @@
     if(!snapshot || frame===b.dataset.frame)return;
     views.rememberScroll(panel,state);
     modes[frame]=state.view;
+    statuses[frame]=status;
     frame=b.dataset.frame;
+    status=statuses[frame];
     state.view=modes[frame];
     renderedPeriod=null;
     render();
@@ -222,7 +231,7 @@
   document.getElementById("app").addEventListener("bf-rs-updated",render);
   window.BFDashboardData.initializeOnShow([panel],()=>window.BFDashboardData.loadPullback(payload=>{
     snapshot=payload;
-    period.options[1].disabled=!payload.midweek.available&&!payload.midweek.date;
+    period.options[1].disabled=!payload.daily?.midweek?.available&&!payload.midweek.available&&!payload.midweek.date;
     period.value=payload.default_period==="midweek"&&!period.options[1].disabled?"midweek":"complete";
     if(payload.daily?.[period.value]?.available){
       frame="daily";

@@ -121,6 +121,20 @@ assert.equal(app.reviewReferencePrice(aChanged), 170);
 assert.equal(app.displayStatus(aChanged), "ACTIONABLE");
 assert(app.displayChange(aChanged).includes("BELOW → ZONE"));
 
+for (const render of [app.selectedHtml, app.mobileDetailHtml]) {
+  for (const score of [0, 1, 2, 3]) {
+    assert(render({...aChanged, pullback_dry_score:score}).includes("Dry " + score + "/3"));
+  }
+  for (const invalid of [undefined, null, true, -1, 1.5, 4]) {
+    const html = render({...aChanged, pullback_dry_score:invalid, pullback_v_is_dry:true});
+    assert(html.includes("Dry —") && !html.includes("Not Dry"));
+  }
+  const mixed = {...bOnly, pullback_dry_score:1};
+  assert(render(mixed).includes("Dry —"), "B must never inherit A's score");
+  mixed.review_b_details = {...bOnly.review_b_details, pullback_dry_score:3};
+  assert(render(mixed).includes("Dry 3/3"));
+}
+
 const bDetail = app.selectedHtml(bOnly);
 assert(bDetail.includes("Midweek Buy Point 185"));
 assert(bDetail.includes("Snapshot 2026-10-14"));

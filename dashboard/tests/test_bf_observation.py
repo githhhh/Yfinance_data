@@ -90,6 +90,28 @@ def test_weekend_a_and_distinct_midweek_b_do_not_replace_each_other():
     assert result["review_futu_actionable"] == False
 
 
+@pytest.mark.parametrize("a,b", [(1, 3), (0, None), (None, 2)])
+def test_public_pullback_scores_belong_to_their_own_snapshot(a, b):
+    from dashboard.build_static import _records
+    from dashboard.services.bf_review_presentation import decorate_observation_view
+
+    complete = pd.DataFrame([row("BOTH", trigger=100)])
+    current = pd.DataFrame([row("BOTH", snapshot="2026-10-13", trigger=120,
+                                 anchor="2026-10-13")])
+    if a is not None:
+        complete["pullback_dry_score"] = a
+    if b is not None:
+        current["pullback_dry_score"] = b
+    observation = build_observation_view(
+        complete, current, current.copy(), daily={}, as_of=date(2026, 10, 13)
+    )
+    public = _records(decorate_observation_view(
+        observation, complete=complete, current=current, previous=None
+    ))[0]
+    assert public.get("pullback_dry_score") == a
+    assert public["review_b_details"].get("pullback_dry_score") == b
+
+
 def test_no_market_data_keeps_weekend_ticker_without_fabricated_changes():
     complete = pd.DataFrame([row("MISSING")])
     result = build_observation_view(

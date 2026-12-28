@@ -8,6 +8,9 @@
   const stockRS = code => reference()?.stockRS?.(code) ?? null;
   const rsText = value => value == null ? "N/A" : String(value);
 
+  const dryScoreText = value => Number.isInteger(value) && value >= 0 && value <= 3 ? value + "/3" : "—";
+  const dryScoreHelp = "Volume contraction score. One point each for a falling volume trend, an average below the 10-bar average at the peak, and a bar below half that baseline. Reference only.";
+
   function groupRows(rows, project = group => group, provider = reference()) {
     const grouped = new Map();
     for (const row of rows) {
@@ -182,5 +185,5 @@
 
   window.BFReviewViews = Object.freeze({groupRows,buttonHtml,createState,mountToggle,
     rememberScroll,applyView,toggleView,countHtml,industryHtml,referencePresentation,
-    toggleIndustryCard,bindIndustryEvents,replaceIndustry,updateIndustrySelection,stockRS,rsText});
+    toggleIndustryCard,bindIndustryEvents,replaceIndustry,updateIndustrySelection,stockRS,rsText,dryScoreText,dryScoreHelp});
 })();

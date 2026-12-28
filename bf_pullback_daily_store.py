@@ -3,11 +3,15 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import re
 import subprocess
 from datetime import date, timedelta
 
 import pandas as pd
+
+from bf_snapshot import complete_snapshot_week, is_valid_complete_baseline
+from pool_exit_watch_store import pool_identity, pool_version
 
 
 DAILY = "us/bf_pullback_daily.csv"
@@ -15,8 +19,9 @@ POOLS = {"complete": "us/breakout_follow_pool.csv",
          "midweek": "us/breakout_follow_pool_midweek.csv"}
 META = ("schema", "kind", "snapshot_date", "complete_ref", "pool_ref", "bf_version", "rs_ref")
 DETAIL = ("peak_date", "high_date", "start_date", "gain", "length", "depth", "dry", "trigger")
-FIELDS = (*META, "code", "industry", "rs", "admitted_date", "status", "anchor", "to_trigger",
-          *DETAIL, "confirm_date", *("confirmed_" + key for key in DETAIL))
+LEGACY_FIELDS = (*META, "code", "industry", "rs", "admitted_date", "status", "anchor", "to_trigger",
+                 *DETAIL, "confirm_date", *("confirmed_" + key for key in DETAIL))
+FIELDS = (*LEGACY_FIELDS, "industry_rs")
 
 
 def git(root, *args):
@@ -26,6 +31,38 @@ def git(root, *args):
 
 def pool_ref(root, kind):
     return git(root, "log", "-1", "--first-parent", "--format=%H", "--", POOLS[kind]).decode().strip()
+
+
+def _pool_source(root, kind):
+    path = POOLS[kind]
+    git(root, "diff", "--quiet", "HEAD", "--", path)
+    ref = pool_ref(root, kind)
+    if not ref:
+        raise ValueError("Missing Pool publication")
+    frame = pd.read_csv(root / path, dtype={"code": str}, keep_default_na=False,
+                        usecols=["code", "snapshot_date"])
+    stamp, _ = pool_identity(frame)
+    return dict(kind=kind, snapshot_date=stamp, pool_ref=ref,
+                bf_version=pool_version(root, path, ref=ref))
+
+
+def published_pools(root):
+    """Current clean Pool publications, independent of Weekly event archives."""
+    complete = _pool_source(root, "complete")
+    baseline = date.fromisoformat(complete["snapshot_date"])
+    complete_snapshot_week(baseline)
+    base = complete["pool_ref"]
+    pools = {"complete": dict(complete, complete_ref=base)}
+    if (root / POOLS["midweek"]).exists():
+        try:
+            midweek = _pool_source(root, "midweek")
+            if is_valid_complete_baseline(baseline, date.fromisoformat(midweek["snapshot_date"])):
+                if midweek["bf_version"] != complete["bf_version"]:
+                    raise ValueError("Midweek and Complete BF versions differ")
+                pools["midweek"] = dict(midweek, complete_ref=base)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            logging.warning("Midweek Pool unavailable: %s", exc)
+    return pools
 
 
 def daily_tape(root, ref):
@@ -54,7 +91,7 @@ def encode(meta, rows):
 
 def decode(text):
     reader = csv.DictReader(io.StringIO(text))
-    if reader.fieldnames != list(FIELDS):
+    if reader.fieldnames not in (list(LEGACY_FIELDS), list(FIELDS)):
         raise ValueError("Daily schema mismatch")
     rows = list(reader)
     if not rows:
@@ -68,6 +105,7 @@ def decode(text):
     day = date.fromisoformat(meta["snapshot_date"])
     by_code = {}
     for r in rows:
+        r.setdefault("industry_rs", "")
         code = r["code"]
         if None in r or None in r.values() or any(r[k] != meta[k] for k in META):
             raise ValueError("Mixed Daily snapshot")
@@ -75,13 +113,13 @@ def decode(text):
             break
         if not code or code in by_code or r["status"] not in {"IDLE", "PENDING", "NO_DATA"}:
             raise ValueError("Invalid Daily member")
-        settled = meta["kind"] == "complete" and r["confirm_date"] and r["status"] == "IDLE"
+        settled = meta["kind"] == "complete" and (r["confirm_date"] or r["status"] == "PENDING")
         if not r["admitted_date"] and not settled:
             raise ValueError("Missing Daily admission")
         if r["anchor"] and date.fromisoformat(r["anchor"]) > day:
             raise ValueError("Future Daily peak")
         if ((r["admitted_date"] and date.fromisoformat(r["admitted_date"]) > day)
-                or (r["rs"] and not 0 <= int(r["rs"]) <= 99)):
+                or any(r[k] and not 0 <= int(r[k]) <= 99 for k in ("rs", "industry_rs"))):
             raise ValueError("Invalid Daily admission")
         if r["confirm_date"]:
             confirmed = date.fromisoformat(r["confirm_date"])
