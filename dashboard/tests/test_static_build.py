@@ -374,8 +374,12 @@ def test_static_site_build_is_self_contained(tmp_path: Path) -> None:
     assert "C_RANK" not in app
 
     runtime = (output / "rs_runtime.js").read_text(encoding="utf-8")
-    assert "githhhh / rs-log" in runtime
-    assert "https://github.com/githhhh/rs-log" in runtime
+    assert "githhhh / rs-log" not in runtime
+    assert "https://github.com/githhhh/rs-log" not in runtime
+    assert "rs-source-link" not in runtime
+    assert "rs-log" not in app
+    for script in ("review_views.js", "pullback_runtime.js"):
+        assert "rs-log" not in (output / script).read_text(encoding="utf-8")
     assert "api.github.com/repos/githhhh/rs-log/commits" in runtime
     assert "raw.githubusercontent.com/githhhh/rs-log" in runtime
     assert "Reference only; never used by Pool, Gate, Top3 or default ordering." in runtime

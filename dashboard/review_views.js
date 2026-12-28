@@ -8,6 +8,9 @@
   const stockRS = code => reference()?.stockRS?.(code) ?? null;
   const rsText = value => value == null ? "N/A" : String(value);
 
+  const dryScoreText = value => Number.isInteger(value) && value >= 0 && value <= 3 ? value + "/3" : "—";
+  const dryScoreHelp = "Volume contraction score. One point each for a falling volume trend, an average below the 10-bar average at the peak, and a bar below half that baseline. Reference only.";
+
   function groupRows(rows, project = group => group, provider = reference()) {
     const grouped = new Map();
     for (const row of rows) {
@@ -74,9 +77,9 @@
   }
   function industryHtml({groups, expanded, columns, rowHtml, metricsHtml = countHtml,
     emptyText="No matching records.", emptyGroupText="No matching records.", loading=false,
-    notice="", label="Industry review results"}) {
+    notice="", label="Industry review results", rating=stockRS}) {
     const wrap = content => `<div class="industry-list" data-industry-list tabindex="0" aria-label="${esc(label)}">${content}</div>`;
-    if (loading) return wrap('<div class="industry-notice" role="status">Loading rs-log industry reference…</div>');
+    if (loading) return wrap('<div class="industry-notice" role="status">Loading industry reference…</div>');
     if (!groups.length) return wrap(`<div class="no-results">${esc(emptyText)}</div>`);
     return wrap(`${notice ? `<div class="industry-notice" role="status">${esc(notice)}</div>` : ""}
       ${groups.map(group => {
@@ -85,7 +88,7 @@
           <button type="button" class="industry-group-toggle" data-action="toggle-industry" data-industry="${esc(group.name)}" aria-expanded="${opened}">
             <span class="industry-group-main">
               <span class="industry-group-line"><span class="industry-title"><svg class="industry-chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="industry-name" title="${esc(group.name)}">${esc(group.name)}</span></span><span class="industry-group-metrics"><span class="industry-group-rs">RS <strong>${esc(rsText(group.rs))}</strong></span>${metricsHtml(group)}</span></span>
-              ${group.rows.length ? `<span class="industry-top3" ${opened?"hidden":""}>${group.rows.slice(0,3).map(row=>`<span class="industry-chip">${esc(row.code)} <small>${esc(rsText(stockRS(row.code)))}</small></span>`).join("")}</span>` : ""}
+              ${group.rows.length ? `<span class="industry-top3" ${opened?"hidden":""}>${group.rows.slice(0,3).map(row=>`<span class="industry-chip">${esc(row.code)} <small>${esc(rsText(rating(row.code)))}</small></span>`).join("")}</span>` : ""}
             </span>
           </button>
           <div class="industry-group-body" ${opened?"":"hidden"}>
@@ -182,5 +185,5 @@
 
   window.BFReviewViews = Object.freeze({groupRows,buttonHtml,createState,mountToggle,
     rememberScroll,applyView,toggleView,countHtml,industryHtml,referencePresentation,
-    toggleIndustryCard,bindIndustryEvents,replaceIndustry,updateIndustrySelection,stockRS,rsText});
+    toggleIndustryCard,bindIndustryEvents,replaceIndustry,updateIndustrySelection,stockRS,rsText,dryScoreText,dryScoreHelp});
 })();

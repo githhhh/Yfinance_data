@@ -33,6 +33,7 @@ function row(code, rest) {
     review_buy_point_priority: 9, ...rest };
 }
 const bOnly = row("BONLY", {
+  pullback_dry_score: 1, pullback_duration_weeks: 4,
   review_b_active: true, review_b_price: 185, review_b_status: "UNCONFIRMED",
   review_b_rule: "pivot", review_b_close: 180, review_b_pct: -2.70,
   review_b_zone: "BELOW", review_b_event: "NEW BP",
@@ -40,6 +41,7 @@ const bOnly = row("BONLY", {
   review_b_date: "2026-10-14", review_b_entry_reason: "Volume not confirmed",
   review_b_details: {
     base_duration_weeks: 11, base_depth_pct: -12, ceiling: 181,
+    pullback_dry_score: 3, pullback_pct: -8, pullback_duration_weeks: 2,
     ceiling_date: "2026-10-02", breakout_date: "2026-10-12",
     ibd_entry_close_position: 0.8, ibd_entry_breakout_range_ratio: 0.15,
     eps_yoy_growth: 40, dist_to_52w_high_pct: -1.3, volume_ratio: 1.5,
@@ -268,12 +270,14 @@ async function ready() {
         await detail.waitFor();
         const mobileText = await detail.innerText();
         assert(mobileText.toUpperCase().includes("MIDWEEK BUY POINT"), "Mobile B label");
-        assert(!mobileText.includes("4W"), "Missing B pullback must not borrow A history");
+        assert(!mobileText.includes("4W"), "B pullback must not borrow A history");
+        assert(mobileText.includes("Dry 3/3"));
         assert((await detail.innerText()).includes("11W"), "Mobile B base, not A");
       } else {
         const selected = page.locator(".selected-strip");
         assert((await selected.innerText()).includes("Midweek Buy Point 185"), "Desktop B label");
         assert((await selected.innerText()).includes("11W"), "Desktop B base, not A");
+        assert((await selected.innerText()).includes("Dry 3/3"));
       }
 
       await page.locator('[data-action="scope"][data-value="ALL_SIGNALS"]').click();
@@ -282,6 +286,7 @@ async function ready() {
       // would intentionally toggle the selection off.
       const selected = await page.locator(".selected-strip").innerText();
       assert(selected.includes("Weekend Buy Point 170"), "All Review restores A primary");
+      assert(selected.includes("Dry 1/3"), "All Review restores the Weekend score");
 
       const overflow = await page.evaluate(() => {
         const shell = document.querySelector(".results-section .table-shell");

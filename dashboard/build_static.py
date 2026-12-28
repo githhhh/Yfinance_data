@@ -175,6 +175,7 @@ PUBLIC_DASHBOARD_ROW_FIELDS = (
     "pullback_peak_date",
     "pullback_peak_price",
     "pullback_v_is_dry",
+    "pullback_dry_score",
     "ceiling",
     "ceiling_date",
     "breakout_date",
@@ -672,6 +673,11 @@ def build_site(
     pullback_payload = build_pullback_confirm_payload(
         PROJECT_ROOT, complete_path, midweek_path, payload["meta"], payload["default_period"],
     )
+    from dashboard.services.pullback_review import enrich
+    from bf_pullback_daily_store import POOLS
+    if Path(complete_path).resolve() == (PROJECT_ROOT / POOLS["complete"]).resolve():
+        enrich(PROJECT_ROOT, pullback_payload,
+               include_midweek=Path(midweek_path).resolve() == (PROJECT_ROOT / POOLS["midweek"]).resolve())
     (data_dir / "pullback_confirm.json").write_text(
         json.dumps(pullback_payload, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",

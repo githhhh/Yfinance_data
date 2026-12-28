@@ -165,6 +165,15 @@ def test_route_quality_tolerates_missing_optional_metric_columns():
     assert pd.isna(route.loc[0, "median_ibd_entry_close_position"])
 
 
+def test_volume_map_preserves_zero_and_does_not_infer_missing_scores():
+    sample = chart_sample_df()
+    legacy = build_chart_data(sample)["trend_volume_map"]
+    assert set(legacy["dry_status"]) == {"—"}
+    sample["pullback_dry_score"] = [0, 1, 2, 3, None, 4]
+    chart = build_chart_data(sample)["trend_volume_map"]
+    assert chart["dry_status"].tolist() == ["0/3", "1/3", "2/3", "3/3", "—"]
+
+
 def test_trend_volume_map_only_keeps_valid_ibd_entries():
     charts = build_chart_data(chart_sample_df())
     action_map = charts["trend_volume_map"]

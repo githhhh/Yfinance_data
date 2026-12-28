@@ -266,7 +266,7 @@
       "ibd_entry_date", "ibd_entry_close_position", "ibd_entry_breakout_range_ratio",
       "base_depth_pct", "base_duration_weeks", "ceiling", "ceiling_date",
       "breakout_date", "pullback_pct", "pullback_duration_weeks",
-      "pullback_peak_date", "pullback_peak_price", "pullback_v_is_dry",
+      "pullback_peak_date", "pullback_peak_price", "pullback_dry_score",
       "eps_yoy_growth", "dist_to_52w_high_pct", "volume_ratio",
     ];
     return { ...row, ...Object.fromEntries(fields.map((field) =>
@@ -478,19 +478,18 @@
 
   function rsTitle(row) {
     const meta = data?.meta?.rs_reference || {};
-    const source = meta.source || "githhhh/rs-log";
     const poolDate = expectedMarketDate();
     const sourceDate = meta.market_date || null;
     const current = num(row?.rs_percentile);
 
     if (current === null) {
       if (!meta.available) {
-        return `RS N/A\nSource: ${source}\nPublic reference unavailable.`;
+        return `RS N/A\nPublic reference unavailable.`;
       }
       if (!poolDate || sourceDate !== poolDate) {
-        return `RS N/A\nSource: ${source}\nRS market date: ${sourceDate || "N/A"}\nPool market date: ${poolDate || "N/A"}\nExact trading-date match required.`;
+        return `RS N/A\nRS market date: ${sourceDate || "N/A"}\nPool market date: ${poolDate || "N/A"}\nExact trading-date match required.`;
       }
-      return `RS N/A\nSource: ${source}\nTicker is not present in the current public RS dataset.`;
+      return `RS N/A\nTicker is not present in the current public RS dataset.`;
     }
 
     return [
@@ -499,7 +498,6 @@
       `3M ago: ${num(row.rs_3m_percentile) ?? "N/A"}`,
       `6M ago: ${num(row.rs_6m_percentile) ?? "N/A"}`,
       `Market date: ${sourceDate || "N/A"}`,
-      `Source: ${source}`,
       "IBD-style reference; not official IBD RS and not a ranking gate.",
     ].join("\n");
   }
@@ -845,6 +843,19 @@
       </section>`;
   }
 
+  function pullbackSummary(facts) {
+    const depth = num(facts.pullback_pct);
+    const duration = num(facts.pullback_duration_weeks);
+    const score = views.dryScoreText(facts.pullback_dry_score);
+    const pullbackVisible = depth !== null || duration !== null || score !== "—";
+    const pullbackValue = pullbackVisible ? [
+      depth === null ? "—" : fmt(depth, "pct1"),
+      duration === null ? "—" : fmt(duration, "int") + "W",
+      `Dry ${score}`,
+    ].join(" · ") : "—";
+    return {pullbackVisible, pullbackValue};
+  }
+
   function selectedHtml(row) {
     if (!row) return `<div class="selected-strip empty"><span>${filterRows(rowsForPeriod()).length ? "Select a row · Use ↑↓ to review" : "No matching records found with current filter criteria."}</span></div>`;
     const near = isNearBreakout(row);
@@ -887,13 +898,9 @@
       ceilingDate ? `<div>Start ${esc(ceilingDate)}</div>` : "",
       breakoutDate ? `<div>BO ${esc(breakoutDate)}</div>` : "",
     ].filter(Boolean).join("");
-    const pullbackDepth = num(facts.pullback_pct);
-    const pullbackDuration = num(facts.pullback_duration_weeks);
-    const pullbackDry = facts.pullback_v_is_dry === null || facts.pullback_v_is_dry === undefined
-      ? null : bool(facts.pullback_v_is_dry);
+    const {pullbackVisible, pullbackValue} = pullbackSummary(facts);
     const pullbackPeakDate = dateText(facts.pullback_peak_date);
     const pullbackPeakPrice = num(facts.pullback_peak_price);
-    const pullbackVisible = pullbackDepth !== null || pullbackDuration !== null || pullbackDry !== null;
     const pullbackAnchor = pullbackPeakDate || pullbackPeakPrice !== null
       ? `Start ${esc(pullbackPeakDate || "—")}${pullbackPeakPrice === null ? "" : ` · Peak ${fmt(pullbackPeakPrice)}`}`
       : "";
@@ -901,9 +908,6 @@
       pullbackPeakDate ? `<div>Start ${esc(pullbackPeakDate)}</div>` : "",
       pullbackPeakPrice === null ? "" : `<div>Peak ${fmt(pullbackPeakPrice)}</div>`,
     ].filter(Boolean).join("");
-    const pullbackValue = pullbackVisible
-      ? `${pullbackDepth === null ? "—" : fmt(pullbackDepth, "pct1")} · ${pullbackDuration === null ? "—" : `${fmt(pullbackDuration, "int")}W`}${pullbackDry === null ? "" : ` · ${pullbackDry ? "Dry" : "Not Dry"}`}`
-      : "—";
     const currentRs = num(row.rs_percentile);
     const rsValue = currentRs === null
       ? "N/A"
@@ -913,7 +917,7 @@
       <div class="selected-cell selected-eps"><div class="selected-key">EPS YoY</div><div class="selected-value">${fmt(facts.eps_yoy_growth, "pct1")}</div></div>
       <div class="selected-cell selected-base"><div class="selected-key">Base</div><div class="selected-value">${baseValue}</div><div class="selected-hint selected-structure-compact">${baseContext || "Depth · Duration"}</div><div class="selected-structure-mobile">${baseMobileLines || "<div>Depth · Duration</div>"}</div></div>
       <div class="selected-cell selected-high"><div class="selected-key">To 52W High</div><div class="selected-value">${fmt(facts.dist_to_52w_high_pct, "pct1")}</div></div>
-      <div class="selected-cell selected-pullback"><div class="selected-key">Pullback</div><div class="selected-value">${pullbackValue}</div>${pullbackAnchor ? `<div class="selected-hint selected-structure-compact">${pullbackAnchor}</div>` : pullbackVisible ? "" : '<div class="selected-hint selected-structure-compact">No evidence</div>'}<div class="selected-structure-mobile">${pullbackMobileLines || (pullbackVisible ? "" : "<div>No evidence</div>")}</div></div>
+      <div class="selected-cell selected-pullback"><div class="selected-key">Pullback</div><div class="selected-value" title="${esc(views.dryScoreHelp)}">${pullbackValue}</div>${pullbackAnchor ? `<div class="selected-hint selected-structure-compact">${pullbackAnchor}</div>` : pullbackVisible ? "" : '<div class="selected-hint selected-structure-compact">No evidence</div>'}<div class="selected-structure-mobile">${pullbackMobileLines || (pullbackVisible ? "" : "<div>No evidence</div>")}</div></div>
       <div class="selected-cell selected-rs"><div class="selected-key">RS Reference</div><div class="selected-value" title="${esc(rsTitle(row))}">${rsValue}</div></div>
     </div>`;
   }
@@ -961,17 +965,7 @@
       breakoutDate ? `BO ${breakoutDate}` : "",
     ].filter(Boolean).join(" · ");
   
-    const pullbackDepth = num(facts.pullback_pct);
-    const pullbackDuration = num(facts.pullback_duration_weeks);
-    const pullbackDry = facts.pullback_v_is_dry === null || facts.pullback_v_is_dry === undefined
-      ? null : bool(facts.pullback_v_is_dry);
-    const pullbackValue = pullbackDepth === null && pullbackDuration === null && pullbackDry === null
-      ? "—"
-      : [
-        pullbackDepth === null ? "" : fmt(pullbackDepth, "pct1"),
-        pullbackDuration === null ? "" : `${fmt(pullbackDuration, "int")}W`,
-        pullbackDry === null ? "" : pullbackDry ? "Dry" : "Not Dry",
-      ].filter(Boolean).join(" · ");
+    const {pullbackValue} = pullbackSummary(facts);
     const pullbackPeakDate = dateText(facts.pullback_peak_date);
     const pullbackPeakPrice = num(facts.pullback_peak_price);
     const pullbackContext = [
@@ -1004,7 +998,7 @@
         <div><span>EPS YoY</span><strong>${fmt(facts.eps_yoy_growth, "pct1")}</strong></div>
         <div><span>To 52W High</span><strong>${fmt(facts.dist_to_52w_high_pct, "pct1")}</strong></div>
         <div class="mobile-detail-base"><span>Base</span><strong>${baseValue}</strong>${baseContext ? `<small>${esc(baseContext)}</small>` : ""}</div>
-        <div class="mobile-detail-pullback"><span>Pullback</span><strong>${pullbackValue}</strong>${pullbackContext ? `<small>${esc(pullbackContext)}</small>` : ""}</div>
+        <div class="mobile-detail-pullback"><span>Pullback</span><strong title="${esc(views.dryScoreHelp)}">${pullbackValue}</strong>${pullbackContext ? `<small>${esc(pullbackContext)}</small>` : ""}</div>
         <div class="mobile-detail-wide mobile-detail-rs"><span>RS Reference</span><strong data-mobile-rs-reference="${esc(row.code)}">—</strong></div>
       </div>
     </div>`;
@@ -1173,7 +1167,7 @@
   }
 
   function footerHtml() {
-    return `<div class="footer-note">Static snapshot · source: Yfinance_data authoritative BreakoutFollow pool · RS reference: githhhh/rs-log</div>`;
+    return `<div class="footer-note">Static snapshot · source: Yfinance_data authoritative BreakoutFollow pool</div>`;
   }
 
 

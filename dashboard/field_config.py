@@ -289,6 +289,7 @@ DATE_FIELDS = {
 }
 
 NUMBER_FIELDS = {
+    "pullback_dry_score",
     "ibd_candidate_price",
     "ibd_entry_price",
     "ibd_trigger_price",
@@ -375,7 +376,7 @@ ALL_TABLE_COLUMNS = [
     "pullback_peak_price",
     "pullback_pct",
     "pullback_pct_off_peak",
-    "pullback_v_is_dry",
+    "pullback_dry_score",
     "ibd_entry_status",
     "latest_close",
     "current_vs_ibd_candidate_pct",
@@ -434,7 +435,7 @@ VOLUME_PULLBACK_COLUMNS = [
     "pullback_peak_price",
     "pullback_pct",
     "pullback_pct_off_peak",
-    "pullback_v_is_dry",
+    "pullback_dry_score",
     "hold_return",
 ]
 
@@ -718,7 +719,11 @@ FIELD_CONFIG = OrderedDict(
         ("pullback_peak_price", _field("Pullback Peak Price", "number", "Risk / Structure", fmt="0.00")),
         ("pullback_pct", _field("Pullback Pct", "number", "Risk / Structure", fmt="0.0%")),
         ("pullback_pct_off_peak", _field("Pullback Pct Off Peak", "number", "Risk / Structure", default_table=True, fmt="0.0%")),
-        ("pullback_v_is_dry", _field("Pullback V Is Dry", "boolean", "Risk / Structure", default_table=True)),
+        ("pullback_dry_score", _field(
+            "Volume Contraction Score", "number", "Risk / Structure", default_table=True,
+            help_text="0–3 points for volume trend, average and extreme low volume. Reference only.",
+        )),
+        ("pullback_v_is_dry", _field("Pullback V Is Dry", "boolean", "Risk / Structure")),
         ("is_bullish", _field("Is Bullish", "boolean", "Risk / Structure")),
         ("sector", _field("Sector", "category", "Grouping", default_table=True)),
         ("industry", _field("Industry", "category", "Grouping", default_table=True)),

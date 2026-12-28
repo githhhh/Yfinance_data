@@ -88,6 +88,8 @@ def decorate_observation_view(
         code = str(row["code"])
         has_a = bool(row.get("review_a_active"))
         fresh = today.get(code)
+        source = weekend.get(code) if has_a else fresh
+        result.at[index, "pullback_dry_score"] = source.get("pullback_dry_score") if source is not None else None
         status_event = ""
         if has_a and fresh is not None and to_bool(fresh.get("signal")) is True:
             # Identity belongs to the immutable Weekend price; confirmation
@@ -231,6 +233,10 @@ def decorate_observation_view(
                 result.at[index, "review_b_zone"] = {"BELOW_BUY_POINT":"BELOW", "BUY_ZONE":"ZONE", "EXTENDED":"EXT"}[zone]
         if not bool(result.at[index,"review_b_active"]):
             continue
+        result.at[index, "review_b_details"] = {
+            **result.at[index, "review_b_details"],
+            "pullback_dry_score": fresh.get("pullback_dry_score"),
+        }
         result.at[index, "review_b_display_basis"] = (
             "PREVIOUS_SNAPSHOT" if prior_valid else
             "WEEKEND" if first_weekend_comparison

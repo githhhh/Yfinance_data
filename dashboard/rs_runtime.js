@@ -4,8 +4,6 @@
   const app = document.getElementById("app");
   if (!app) return;
 
-  const RS_SOURCE = "githhhh / rs-log";
-  const RS_SOURCE_URL = "https://github.com/githhhh/rs-log";
   const COMMIT_URL = "https://api.github.com/repos/githhhh/rs-log/commits?path=output/rs_meta.json&per_page=1";
   const META_URL = (sha) => `https://raw.githubusercontent.com/githhhh/rs-log/${sha}/output/rs_meta.json`;
   const CSV_URL = (sha) => `https://raw.githubusercontent.com/githhhh/rs-log/${sha}/output/rs_stocks.csv`;
@@ -292,15 +290,6 @@
       }
       .rs-meta-grid span { color: #8391a3; }
       .rs-meta-grid b { color: #dbe3ec; font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
-      .rs-source-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        margin-top: 10px;
-      }
-      .rs-source-link { color: #70e8d6; text-decoration: none; font-weight: 700; }
-      .rs-source-link:hover, .rs-source-link:focus-visible { text-decoration: underline; }
       .rs-disclaimer { margin-top: 3px; color: #7f8da0; font-size: 10px; }
       .rs-refresh-row {
         display: flex;
@@ -326,7 +315,6 @@
         cursor: pointer;
       }
       .rs-refresh-button:disabled { opacity: .55; cursor: wait; }
-      .rs-reference-popover a,
       .rs-reference-popover button { -webkit-tap-highlight-color: transparent; }
       @media (width <= 760px) {
         .rs-reference-popover {
@@ -517,9 +505,6 @@
         <span>Published (ET)</span><b>${escapeHtml(reference.publishedDate || "N/A")}</b>
         <span>Pool snapshot</span><b>${escapeHtml(poolDate || "N/A")}</b>
       </div>
-      <div class="rs-source-row">
-        <a class="rs-source-link" href="${RS_SOURCE_URL}" target="_blank" rel="noopener noreferrer">${RS_SOURCE} ↗</a>
-      </div>
       <div class="rs-disclaimer">Public reference · not official IBD RS</div>
       <div class="rs-refresh-row">
         <span class="rs-checked">${escapeHtml(checked)}</span>
@@ -537,9 +522,6 @@
       event.preventDefault();
       event.stopPropagation();
       await loadReference({ preserve: reference.ratings.size > 0 });
-    });
-    popover.querySelector(".rs-source-link")?.addEventListener("click", (event) => {
-      event.stopPropagation();
     });
     requestAnimationFrame(positionPopover);
   }

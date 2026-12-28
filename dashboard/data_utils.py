@@ -197,7 +197,11 @@ def normalize_pool_df(df: pd.DataFrame) -> pd.DataFrame:
         result[column] = result[column].map(_to_bool_or_na).astype("object")
 
     for column in NUMBER_FIELDS.intersection(result.columns):
-        result[column] = pd.to_numeric(result[column], errors="coerce")
+        if column == "pullback_dry_score":
+            values = pd.to_numeric(result[column].astype("string"), errors="coerce")
+            result[column] = values.where(values.isin([0, 1, 2, 3])).astype("Int64")
+        else:
+            result[column] = pd.to_numeric(result[column], errors="coerce")
 
     for column in DATE_FIELDS.intersection(result.columns):
         result[column] = pd.to_datetime(result[column], errors="coerce")
@@ -574,7 +578,7 @@ def _build_trend_volume_map_data(df: pd.DataFrame) -> pd.DataFrame:
         "ibd_candidate_rule",
         "ibd_entry_valid",
         "entry_status",
-        "pullback_v_is_dry",
+        "pullback_dry_score",
         "dry_status",
         "touched_ema10_count",
         "touched_ema10_jittered",
@@ -608,7 +612,7 @@ def _build_trend_volume_map_data(df: pd.DataFrame) -> pd.DataFrame:
         return working[columns].copy()
 
     working["entry_status"] = working["ibd_entry_valid"].map(_entry_status)
-    working["dry_status"] = working["pullback_v_is_dry"].map(_dry_status)
+    working["dry_status"] = working["pullback_dry_score"].map(_dry_status)
     jitter = working["code"].apply(
         lambda x: (
             (zlib.crc32(str(x).encode("utf-8")) % 301) / 300.0 * 0.3 - 0.15
@@ -669,9 +673,9 @@ def _entry_status(value: Any) -> str:
 
 
 def _dry_status(value: Any) -> str:
-    if pd.isna(value):
-        return "n/a"
-    return "Dry pullback" if bool(value) is True else "Not dry"
+    if pd.isna(value) or isinstance(value, (bool, np.bool_)) or value not in (0, 1, 2, 3):
+        return "—"
+    return f"{int(value)}/3"
 
 
 def _compute_ibd_entry_status(row: pd.Series) -> str | Any:

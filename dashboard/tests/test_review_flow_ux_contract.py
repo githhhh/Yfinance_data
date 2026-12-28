@@ -59,7 +59,8 @@ def test_selected_overview_keeps_quality_facts_without_detail_panel() -> None:
     assert 'class="selected-strip"' in APP
     assert "has-pullback" not in APP
     assert 'class="selected-cell selected-pullback"' in APP
-    assert "pullbackDry !== null" in APP
+    assert "views.dryScoreText" in APP
+    assert "Not Dry" not in APP
     assert 'Selected Overview' in APP
     for field in (
         "row.industry",
@@ -74,7 +75,7 @@ def test_selected_overview_keeps_quality_facts_without_detail_panel() -> None:
         "facts.pullback_duration_weeks",
         "facts.pullback_peak_date",
         "facts.pullback_peak_price",
-        "facts.pullback_v_is_dry",
+        "facts.pullback_dry_score",
         "row.rs_1m_percentile",
         "row.rs_3m_percentile",
         "row.rs_6m_percentile",

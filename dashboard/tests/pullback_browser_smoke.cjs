@@ -61,7 +61,7 @@ async function main(){
       await page.route("**/rs-log/pullback-rs/output/rs_industries.csv",route=>route.fulfill({body:industryCsv}));
       await page.route("**/data/pullback_confirm.json",route=>route.fulfill({json:fixture}));
       await page.goto(url+"#pullback");
-      const panel=page.locator("#pullback-view"), period=panel.locator("[data-pullback-period]"), allPending=panel.locator("[data-pullback-all]");
+      const panel=page.locator("#pullback-view"), period=panel.locator("[data-pullback-period]"), allPending=panel.locator("[data-status=pending]");
       const group=name=>panel.locator(".industry-group").filter({has:page.locator('.industry-group-toggle[data-industry="'+name+'"]')});
       const software=group("Software"), waitingGroup=group("Semiconductors"), banks=group("Banks");
       const codes=card=>card.locator("tr[data-code]").evaluateAll(nodes=>nodes.map(n=>n.dataset.code));
@@ -88,10 +88,11 @@ async function main(){
       assert.deepEqual(await banks.locator(".pullback-metric").allTextContents(),["Pending 2","Confirm 1 · +1 −1"]);
       assert.equal(await group("Medical Specialties").locator(".pullback-metric").last().textContent(),"Confirm 1 → 0");
       assert.equal(await panel.locator("[data-pullback-date]").textContent(),"2026-12-09 → 2026-12-10 · Pending baseline 2026-12-04");
-      await allPending.check();
+      await allPending.click();
       assert.deepEqual(await groupOrder(),["Semiconductors","Banks","Software","Medical Specialties"]);
       await waitingGroup.locator("button").click();
-      assert.equal(await waitingGroup.locator(".industry-notice").textContent(),"No Confirm events");
+      assert.deepEqual(await codes(waitingGroup),["S1","S2","S3"]);
+      await panel.locator("[data-status=confirm]").click();
       await software.locator("button").click();
       assert.deepEqual(await codes(software),["U","MGNI"]);
       assert.equal(await software.locator("th button").count(),0);
@@ -101,12 +102,12 @@ async function main(){
         Math.abs(parseFloat(getComputedStyle(el).maxHeight) - innerHeight*.58) <= 1));
       const toggle=panel.locator('[data-action="toggle-view"]');
       await toggle.click();
-      assert.equal(await allPending.isVisible(),false);
+      assert.equal(await allPending.isVisible(),true);
       const stock=panel.locator("[data-view-stock]");
       const defaultOrder=await codes(stock);
       assert.deepEqual(defaultOrder,["MGNI","NEW","OLD","TEST","U"]);
       if (width === 1360) await assertDesktopListHeight(page,"#pullback-view [data-view-stock]");
-      for(const button of await stock.locator("thead button").all()){
+      for(const button of await stock.locator("thead button:visible").all()){
         await button.click();
         assert.notEqual(await button.locator("..").getAttribute("aria-sort"),"none");
         await panel.locator("[data-pullback-reset]").click();
@@ -127,18 +128,70 @@ async function main(){
         await page.locator('[data-dashboard-view="'+target+'"]').waitFor();
       }
       assert.equal(rsRequests,1);
-      assert.equal(await allPending.isChecked(),true);
+      assert.equal(await allPending.getAttribute("aria-pressed"),"false");
       assert.equal(await software.locator("button").getAttribute("aria-expanded"),"true");
-      await allPending.uncheck();
+
       assert.equal(await waitingGroup.count(),0);
       await period.selectOption("complete");
       assert.equal(await software.locator(".pullback-metric").last().textContent(),"Confirm 1 → 2");
+      await panel.locator("[data-status=confirm]").click();
       await software.locator("button").click();
       assert.deepEqual(await codes(software),["PANW","TENB","FROG"]);
       assert.equal(await software.locator('tr[data-code="FROG"] td:nth-child(2)').textContent(),"N/A");
       await period.selectOption("midweek");
       assert.equal(await software.locator("button").getAttribute("aria-expanded"),"true");
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      assert.deepEqual(errors,[]);
+      await page.close();
+    }
+    for(const width of [320,390,1360]){
+      const page=await browser.newPage({viewport:{width,height:760}});
+      const errors=[];
+      page.on("pageerror",error=>errors.push(error.message));
+      const data=structuredClone(fixture);
+      const facts={trigger:147.34,depth:-13.25,gain:73.06,length:4,dry:1,peak_date:"2026-12-04",
+        start_date:"2026-11-25",high_date:"2026-12-03",confirm_date:"2026-12-10",to_trigger:-1.32};
+      data.daily={midweek:{available:true,date:"2026-12-10",snapshot_industries:{LSCC:"Semis"},
+        members:{pending:["LSCC"],current:["LSCC"],previous:null},facts:{LSCC:{rs:93,confirm:facts,pending:facts}}}};
+      data.midweek.available=false;
+      data.lines={midweek:{LSCC:{distance:2,age:0}}};
+      data.daily.midweek.industry_rs={Semis:94};
+      data.daily.midweek.members.previous=["OLD"];
+      if(width===1360){
+        await page.route("**/repos/githhhh/rs-log/commits?**",route=>route.fulfill({json:[{sha:"changed",commit:{committer:{date:"2026-12-11T23:30:00Z"}}}]}));
+        await page.route("**/rs-log/changed/output/rs_meta.json",route=>route.fulfill({json:{schema_version:1,market_session:"2026-12-11",generated_at:"2026-12-11T23:00:00Z",stock_count:1,industry_count:1}}));
+        await page.route("**/rs-log/changed/output/rs_stocks.csv",route=>route.fulfill({body:stockCsv.split("\n")[0]+"\nLSCC,77,77,77,77,Other"}));
+        await page.route("**/rs-log/changed/output/rs_industries.csv",route=>route.fulfill({body:"Industry,Percentile,Tickers\nOther,11,LSCC"}));
+      }else await page.route("**/repos/githhhh/rs-log/commits?**",route=>route.fulfill({status:503}));
+      await page.route("**/data/pullback_confirm.json",route=>route.fulfill({json:data}));
+      await page.goto(url+"#pullback");
+      const panel=page.locator("#pullback-view");
+      if(width===1360)await page.waitForFunction(()=>window.BFIndustryRS.sourceDate()==="2026-12-11");
+      const row=panel.locator('[data-view-stock] tr[data-code="LSCC"]');
+      await row.click();
+      assert.equal(await panel.locator("[data-status=confirm]").textContent(),"Confirm 1");
+      assert.equal(await panel.locator("[data-view-stock] tr[data-code]").count(),1);
+      assert.match(await row.textContent(),/93HIGH.*73.06%.*13.25%/);
+      assert.equal(await row.locator(".pb-dry").textContent(),"1/3");
+      assert.match(await panel.locator("[data-pb-detail]").textContent(),/147.34/);
+      await panel.locator("[data-status=pending]").click();
+      assert.equal(await row.locator(".pb-to_trigger").textContent(),"-1.32%");
+      await panel.locator('[data-action="toggle-view"]').click();
+      await panel.locator(".industry-group-toggle").click();
+      assert.equal(await panel.locator(".industry-stock-table .pb-rs").textContent(),"93");
+      assert.equal(await panel.locator(".industry-stock-table .pb-dry").textContent(),"1/3");
+      assert.equal(await panel.locator(".industry-group-rs").textContent(),"RS 94");
+      assert.equal(await panel.locator(".pullback-metric").last().textContent(),"Confirm 1");
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await panel.locator("[data-frame=weekly]").click();
+      assert.equal(await panel.locator("[data-status=confirm]").getAttribute("aria-pressed"),"true");
+      assert.equal(await panel.locator("[data-pullback-period]").inputValue(),"midweek");
+      await panel.locator("[data-frame=daily]").click();
+      assert.equal(await panel.locator("[data-status=pending]").getAttribute("aria-pressed"),"true");
+      assert.equal(await panel.locator(".industry-group-toggle").getAttribute("aria-expanded"),"true");
+      await panel.locator("[data-pullback-period]").selectOption("complete");
+      await panel.getByText("Daily unavailable",{exact:true}).waitFor();
+      assert.equal(await panel.locator("tr[data-code]").count(),0);
       assert.deepEqual(errors,[]);
       await page.close();
     }
@@ -154,11 +207,11 @@ async function main(){
     await panel.getByText("RS unavailable",{exact:true}).waitFor();
     await panel.locator("[data-pullback-period]").selectOption("midweek");
     await panel.locator("[data-industry-list]").getByText("No Confirm events").waitFor();
-    await panel.locator("[data-pullback-all]").check();
+    await panel.locator("[data-status=pending]").click();
     const missing=panel.locator('.industry-group-toggle[data-industry="Original Industry"]');
     await missing.waitFor();
     await missing.click();
-    await panel.locator(".industry-group-body").getByText("No Confirm events").waitFor();
+    await panel.locator('.industry-group-body tr[data-code="WAIT"]').waitFor();
     await page.close();
 
     // If only industry ratings fail, keep the available rs-log classification
@@ -192,6 +245,7 @@ async function main(){
     await livePage.route("**/repos/githhhh/rs-log/commits?**",route=>route.fulfill({status:503}));
     await livePage.goto(url+"#pullback");
     const lp=livePage.locator("#pullback-view");
+    await lp.locator("[data-frame=weekly]").click();
     await livePage.waitForFunction(()=>document.querySelector("#pullback-view [data-secondary-rs-info]")?.textContent.startsWith("RS unavailable"));
     for(const kind of ["complete","midweek"]){
       const view=live[kind];if(!view.available)continue;
@@ -200,10 +254,10 @@ async function main(){
       assert.equal(pending.length,view.groups.reduce((n,g)=>n+g.pending_count,0));
       assert.equal(current.length,view.groups.reduce((n,g)=>n+g.count,0));
       if(previous!==null)assert.equal(previous.length,view.groups.reduce((n,g)=>n+g.previous_count,0));
-      await lp.locator("[data-pullback-all]").check();
+
       const expected=[...new Set([...current,...(previous||[])])].sort();
       assert.deepEqual((await lp.locator(".industry-stock-table tr[data-code]").evaluateAll(nodes=>nodes.map(n=>n.dataset.code))).sort(),expected);
-      const names=[...new Set([...pending,...expected].map(code=>view.snapshot_industries[code]))].sort((a,b)=>a.localeCompare(b));
+      const names=[...new Set(expected.map(code=>view.snapshot_industries[code]))].sort((a,b)=>a.localeCompare(b));
       assert.deepEqual(await lp.locator(".industry-group-toggle").evaluateAll(nodes=>nodes.map(n=>n.dataset.industry)),names);
       assert.ok((await lp.locator(".industry-group-rs").allTextContents()).every(x=>x==="RS N/A"));
       for(const name of names){
@@ -217,7 +271,9 @@ async function main(){
         const confirm=(await group.locator(".pullback-metric").last().textContent());
         assert.ok(confirm.startsWith("Confirm "+(before!==null&&(kind==="complete"||before!==now)?before+" → "+now:now)));
       }
-      await lp.locator("[data-pullback-all]").uncheck();
+      await lp.locator("[data-status=pending]").click();
+      assert.deepEqual((await lp.locator(".industry-stock-table tr[data-code]").evaluateAll(nodes=>nodes.map(n=>n.dataset.code))).sort(),[...pending].sort());
+      await lp.locator("[data-status=confirm]").click();
       assert.ok(await livePage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     }
     await livePage.close();
