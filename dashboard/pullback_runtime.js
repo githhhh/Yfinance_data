@@ -2,7 +2,6 @@
   "use strict";
   const panel = document.querySelector("[data-dashboard-view='pullback']");
   const period = panel.querySelector("[data-pullback-period]");
-  const reset = panel.querySelector("[data-pullback-reset]");
   const date = panel.querySelector("[data-pullback-date]");
   const stockBody = panel.querySelector("[data-pullback-rows]");
   const stockShell = panel.querySelector("[data-view-stock]");
@@ -108,7 +107,7 @@
     const info=panel.querySelector("[data-secondary-rs-info]");
     if(daily){
       info.textContent=available?"RS · "+view.date+(view.missing?" · No data "+view.missing:""):"Daily unavailable";
-      info.title="Snapshot RS. Ratings below 85 can remain until week-end.";
+      info.title="快照日的 RS 评分。低于 85 的个股仍可能保留至本周结束。";
     }
     date.textContent=view?.comparison_date ? view.comparison_date+" → "+view.date : view?.date||weekly.date||"";
     if (view?.baseline_date) date.textContent+=" · Pending baseline "+view.baseline_date;
@@ -120,11 +119,11 @@
     const line=code=>snapshot.lines?.[kind]?.[code];
     const facts=code=>view?.facts?.[code]?.[status];
     const columns=[
-      ["code","Code"],["rs","RS"],["line","RS 52W","Distance from the prior 52-week RS Line high vs. SPX."],
-      ...(daily?[["gain","Gain","Price advance from the prior low to the swing high."],
-        ["depth","Depth","Maximum decline from the swing high."],["dry","Dry",views.dryScoreHelp],
-        waiting?["to_trigger","To trigger"]:["confirm_date","Confirm"]]:
-        [...(waiting?[]:[["change","Change"]]),["industry","Industry"]])
+      ["code","Code","股票代码"],["rs","RS","个股相对强度评分"],["line","RS 52W","个股相对标普 500 的强弱线距此前 52 周高点的涨跌幅。"],
+      ...(daily?[["gain","Gain","从前期低点到本轮高点的涨幅。"],
+        ["depth","Depth","从本轮高点算起的最大回撤及回撤天数。"],["dry","Dry",views.dryScoreHelp],
+        waiting?["to_trigger","To trigger","距确认价的涨跌幅"]:["confirm_date","Confirm","本周最近一次确认日期"]]:
+        [...(waiting?[]:[["change","Change","与对比期相比的确认状态变化"]]),["industry","Industry","所属行业"]])
     ];
     const cell=(row,field)=>{
       const c=row.code, f=facts(c), l=line(c);
@@ -165,7 +164,6 @@
       syncSort=table.attach(stockShell,()=>active().sort,v=>{active().sort=v;},render);
     }
     syncSort();
-    reset.hidden=!prefs.sort;
     stockBody.innerHTML=ordered.map(r=>rowHtml(r,columns)).join("")||'<tr><td colspan="'+columns.length+'">'+empty+'</td></tr>';
     if(!stocks.some(r=>r.code===prefs.stock))prefs.stock=null;
     selectedStock(prefs.stock);
@@ -206,7 +204,6 @@
   });
   views.mountToggle(panel,state,showDetail);
   period.addEventListener("change",render);
-  reset.addEventListener("click",()=>{ active().sort=null; render(); });
   for(const b of panel.querySelectorAll("[data-frame]")) b.addEventListener("click",()=>{
     if(!snapshot || frame===b.dataset.frame)return;
     views.rememberScroll(panel,state);

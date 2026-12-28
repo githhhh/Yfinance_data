@@ -110,13 +110,17 @@ async function main(){
       for(const button of await stock.locator("thead button:visible").all()){
         await button.click();
         assert.notEqual(await button.locator("..").getAttribute("aria-sort"),"none");
-        await panel.locator("[data-pullback-reset]").click();
+        const first=await button.locator("..").getAttribute("aria-sort");
+        await button.click();
+        assert.equal(await button.locator("..").getAttribute("aria-sort"),first==="ascending"?"descending":"ascending");
+        await button.click();
+        assert.equal(await button.locator("..").getAttribute("aria-sort"),"none");
         assert.deepEqual(await codes(stock),defaultOrder);
       }
       await stock.locator('[data-secondary-sort="rs"] button').click();
       assert.deepEqual(await codes(stock),["U","MGNI","NEW","OLD","TEST"]);
       await toggle.click();
-      assert.equal(await panel.locator("[data-pullback-reset]").isVisible(),false);
+      assert.equal(await panel.locator("[data-pullback-reset]").count(),0);
       assert.equal(await software.locator("button").getAttribute("aria-expanded"),"true");
       assert.equal(await software.locator('tr[data-code="MGNI"]').getAttribute("aria-selected"),"true");
       await toggle.click();
@@ -169,6 +173,26 @@ async function main(){
       if(width===1360)await page.waitForFunction(()=>window.BFIndustryRS.sourceDate()==="2026-12-11");
       const row=panel.locator('[data-view-stock] tr[data-code="LSCC"]');
       await row.click();
+      assert.match(await panel.locator("[data-frame=daily]").getAttribute("title"),/短期回撤/);
+      assert.match(await panel.locator("[data-frame=weekly]").getAttribute("title"),/行业修复/);
+      await panel.locator("[data-help]").click();
+      assert.match(await panel.locator("[data-guide]").innerText(),/恢复默认顺序/);
+      await panel.locator("[data-help]").click();
+      const positions=()=>panel.locator(".watch-toolbar button").evaluateAll(nodes=>
+        nodes.map(n=>[n.offsetLeft,n.offsetTop,n.offsetWidth,n.offsetHeight]));
+      const before=await positions();
+      const gain=panel.locator('[data-secondary-sort="gain"] button');
+      for(let i=0;i<3;i++){
+        await gain.click();
+        assert.deepEqual(await positions(),before);
+        const offsets=await panel.locator(".pullback-stock-table").evaluate(table=>
+          [...table.querySelectorAll("th")].map((th,i)=>{
+            const label=th.querySelector(".secondary-sort-label").getBoundingClientRect();
+            const cell=table.tBodies[0].rows[0].cells[i].getBoundingClientRect();
+            return i ? Math.abs(label.x+label.width/2-cell.x-cell.width/2) : 0;
+          }));
+        assert.ok(offsets.every(x=>x<1),JSON.stringify(offsets));
+      }
       assert.equal(await panel.locator("[data-status=confirm]").textContent(),"Confirm 1");
       assert.equal(await panel.locator("[data-view-stock] tr[data-code]").count(),1);
       assert.match(await row.textContent(),/93HIGH.*73.06%.*13.25%/);
