@@ -48,7 +48,8 @@
       +'</strong></span><span class="industry-group-count pullback-metric">Confirm <strong>'+esc(confirm)+'</strong></span>';
   }
   function selectedStock(code) {
-    active().stock=code; showDetail();
+    active().stock=code;
+    if (state.view==="STOCK") showDetail();
     stockBody.querySelectorAll("tr[data-code]").forEach(row=>{
       const selected=row.dataset.code===code;
       row.classList.toggle("selected",selected);
@@ -56,7 +57,8 @@
     });
   }
   function selectedIndustry(code) {
-    active().industry=code; showDetail();
+    active().industry=code;
+    if (state.view==="INDUSTRY") showDetail();
     views.updateIndustrySelection(panel,code);
   }
   // Use one classification system for the entire display, including Stock.
@@ -80,11 +82,32 @@
   }
   const pct = v => v == null ? "—" : (v>0?"+":"")+v.toFixed(2)+"%";
   const detail = panel.querySelector("[data-pb-detail]");
+  const shortDate = date => date.slice(5).replace("-","/");
   let details = new Map();
   function showDetail() {
-    const code = state.view==="STOCK" ? active().stock : active().industry;
-    detail.textContent = details.get(code) || "";
-    detail.hidden = !detail.textContent;
+    const stock = state.view==="STOCK";
+    const code = stock ? active().stock : active().industry;
+    const item = details.get(code);
+    detail.hidden = !details.size || (frame==="weekly" && !stock);
+    detail.dataset.frameDetail = frame;
+    detail.replaceChildren();
+    if (!item || detail.hidden) return;
+    const add = (name, text, parent=detail) => {
+      const node = document.createElement("span");
+      node.className = "pb-detail-"+name;
+      node.textContent = text;
+      parent.append(node);
+      return node;
+    };
+    add("code",code);
+    if (stock) add("industry",item.industry).title = item.industry;
+    const f = item.facts;
+    if (!f) return;
+    const dates = add("dates","");
+    add("rise","Rise "+shortDate(f.start_date)+" → "+shortDate(f.high_date),dates);
+    if (f.peak_date!==f.high_date) add("peak","Peak Close "+shortDate(f.peak_date),dates);
+    add("trigger","Trigger "+f.trigger.toFixed(2));
+    add("mobile",status==="pending" ? "To trigger "+pct(f.to_trigger) : "Confirm "+shortDate(f.confirm_date),dates);
   }
   function render() {
     if (!snapshot) return;
@@ -135,7 +158,7 @@
         case "industry": return industryFor(c);
         case "dry": return views.dryScoreText(f?.dry);
         case "depth": return f?pct(f.depth)+" · "+f.length+"D":"—";
-        case "confirm_date": return f?f.confirm_date.slice(5).replace("-","/"):"—";
+        case "confirm_date": return f?shortDate(f.confirm_date):"—";
         default: return pct(f?.[field]);
       }
     };
@@ -143,12 +166,7 @@
       '<td class="pb-'+k+(k==="line"&&line(row.code)?.age===0?" pb-high":"")+'">'+esc(cell(row,k))+'</td>').join("")+'</tr>';
     const visible=row=>waiting?row.pending:row.current||row.previous;
     const stocks=universe.filter(visible);
-    details=new Map(stocks.map(row=>{
-      const c=row.code, f=facts(c);
-      return [c,[c,industryFor(c),...columns.slice(2).filter(([k])=>k!=="industry").map(([k,label])=>label+" "+cell(row,k)),
-        ...(f?["Rise "+f.start_date+" → "+f.high_date,"Peak close "+f.peak_date,"Trigger "+f.trigger.toFixed(2)]:[])
-      ].join("  ·  ")];
-    }));
+    details=new Map(stocks.map(({code})=>[code,{industry:industryFor(code),facts:facts(code)}]));
     stocks.sort((a,b)=>Number(b.current&&!waiting)-Number(a.current&&!waiting)
       || (daily?String(facts(b.code)?.confirm_date||"").localeCompare(facts(a.code)?.confirm_date||"")
         || (rating(b.code)??-1)-(rating(a.code)??-1):0) || a.code.localeCompare(b.code));
@@ -184,7 +202,6 @@
     }),state,code=>selectedIndustry(active().industry===code?null:code),()=>active().industry);
     selectedIndustry(prefs.industry);
     if(changed)views.applyView(panel,state);
-    showDetail();
   }
   stockBody.addEventListener("click",event=>{
     const row=event.target.closest("tr[data-code]");
@@ -200,7 +217,11 @@
       :Math.max(0,Math.min(rows.length-1,current+(event.key==="ArrowDown"?1:-1)));
     const target=rows[index];
     selectedStock(target.dataset.code);
-    target.scrollIntoView({block:"nearest"});
+    const bounds=stockShell.getBoundingClientRect();
+    const top=stockShell.querySelector("thead th").getBoundingClientRect().bottom;
+    const rect=target.getBoundingClientRect();
+    if (rect.top<top) stockShell.scrollTop+=rect.top-top;
+    else if (rect.bottom>bounds.bottom) stockShell.scrollTop+=rect.bottom-bounds.bottom;
   });
   views.mountToggle(panel,state,showDetail);
   period.addEventListener("change",render);

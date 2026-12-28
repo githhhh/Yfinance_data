@@ -104,6 +104,11 @@ async function main(){
       await toggle.click();
       assert.equal(await allPending.isVisible(),true);
       const stock=panel.locator("[data-view-stock]");
+      const weeklyDetail=panel.locator("[data-pb-detail]");
+      await stock.locator('tr[data-code="MGNI"]').click();
+      assert.equal(await weeklyDetail.isVisible(),width<=760);
+      if(width<=760) assert.match(await weeklyDetail.innerText(),/Software/);
+      await stock.locator('tr[data-code="MGNI"]').click();
       const defaultOrder=await codes(stock);
       assert.deepEqual(defaultOrder,["MGNI","NEW","OLD","TEST","U"]);
       if (width === 1360) await assertDesktopListHeight(page,"#pullback-view [data-view-stock]");
@@ -156,7 +161,7 @@ async function main(){
       const facts={trigger:147.34,depth:-13.25,gain:73.06,length:4,dry:1,peak_date:"2026-12-04",
         start_date:"2026-11-25",high_date:"2026-12-03",confirm_date:"2026-12-10",to_trigger:-1.32};
       data.daily={midweek:{available:true,date:"2026-12-10",snapshot_industries:{LSCC:"Semis"},
-        members:{pending:["LSCC"],current:["LSCC"],previous:null},facts:{LSCC:{rs:93,confirm:facts,pending:facts}}}};
+        members:{pending:["LSCC"],current:["LSCC"],previous:null},facts:{LSCC:{rs:93,confirm:facts,pending:{...facts,peak_date:facts.high_date}}}}};
       data.midweek.available=false;
       data.lines={midweek:{LSCC:{distance:2,age:0}}};
       data.daily.midweek.industry_rs={Semis:94};
@@ -172,7 +177,26 @@ async function main(){
       const panel=page.locator("#pullback-view");
       if(width===1360)await page.waitForFunction(()=>window.BFIndustryRS.sourceDate()==="2026-12-11");
       const row=panel.locator('[data-view-stock] tr[data-code="LSCC"]');
+      await row.waitFor();
+      const detail=panel.locator("[data-pb-detail]");
+      const tableTop=()=>panel.locator("[data-view-stock]").evaluate(el=>el.getBoundingClientRect().top);
+      const top=await tableTop();
       await row.click();
+      assert.equal(await tableTop(),top);
+      const summary=await detail.innerText();
+      assert.match(summary,/Semis/);
+      assert.match(summary,/Rise 11\/25 → 12\/03/);
+      assert.match(summary,/Peak Close 12\/04/);
+      assert.match(summary,/Trigger 147\.34/);
+      assert.doesNotMatch(summary,/RS 52W|Gain|Depth|Dry|HIGH|73\.06|13\.25/);
+      assert.equal(summary.includes("Confirm 12/10"),width<=760);
+      assert.ok(await detail.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await row.click();
+      assert.equal(await detail.textContent(),"");
+      assert.equal(await tableTop(),top);
+      await panel.locator("[data-view-stock]").press("ArrowDown");
+      assert.equal(await detail.innerText(),summary);
+      assert.equal(await tableTop(),top);
       assert.match(await panel.locator("[data-frame=daily]").getAttribute("title"),/短期回撤/);
       assert.match(await panel.locator("[data-frame=weekly]").getAttribute("title"),/行业修复/);
       await panel.locator("[data-help]").click();
@@ -200,8 +224,18 @@ async function main(){
       assert.match(await panel.locator("[data-pb-detail]").textContent(),/147.34/);
       await panel.locator("[data-status=pending]").click();
       assert.equal(await row.locator(".pb-to_trigger").textContent(),"-1.32%");
+      assert.equal(await detail.textContent(),"");
+      await row.click();
+      assert.equal((await detail.innerText()).includes("To trigger -1.32%"),width<=760);
+      assert.doesNotMatch(await detail.innerText(),/Peak Close/);
       await panel.locator('[data-action="toggle-view"]').click();
       await panel.locator(".industry-group-toggle").click();
+      const industryRow=panel.locator('.industry-stock-table tr[data-code="LSCC"]');
+      const industryTop=await industryRow.evaluate(el=>el.getBoundingClientRect().top);
+      await industryRow.click();
+      assert.doesNotMatch(await detail.innerText(),/Semis/);
+      assert.match(await detail.innerText(),/Trigger 147\.34/);
+      assert.equal(await industryRow.evaluate(el=>el.getBoundingClientRect().top),industryTop);
       assert.equal(await panel.locator(".industry-stock-table .pb-rs").textContent(),"93");
       assert.equal(await panel.locator(".industry-stock-table .pb-dry").textContent(),"1/3");
       assert.equal(await panel.locator(".industry-group-rs").textContent(),"RS 94");
