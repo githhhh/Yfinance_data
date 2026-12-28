@@ -93,8 +93,8 @@
    <div><h1>Pullback</h1><p class="watch-subtitle" data-pullback-date></p><small data-secondary-rs-info></small></div>
    <div class="watch-toolbar">
     <div class="pb-pair" role="group" aria-label="Analysis timeframe">
-     <button data-frame="daily" title="Short-term pullbacks in strong stocks.">Daily</button>
-     <button data-frame="weekly" title="Medium-term trend pullbacks and industry recovery.">Weekly</button>
+     <button data-frame="daily" title="日线：跟踪强势股的短期回撤。">Daily</button>
+     <button data-frame="weekly" title="周线：观察中期趋势中的回撤和行业修复。">Weekly</button>
     </div>
     <label class="watch-filter"><span class="pullback-sr-only">Period</span>
     <select data-pullback-period><option value="complete">Complete</option><option value="midweek" disabled>Midweek · Provisional</option></select>
@@ -102,10 +102,10 @@
      <button data-status="confirm">Confirm</button>
      <button data-status="pending">Pending</button>
     </div>
-    <button class="watch-clear" data-help aria-expanded="false" aria-label="Pullback help">?</button>
-    <button type="button" class="watch-clear" data-pullback-reset data-stock-only hidden>Reset</button><span data-view-switch-slot></span></div>
+    <button class="watch-clear" data-help aria-expanded="false" aria-label="回撤复盘说明" title="查看回撤复盘说明">?</button>
+    <span data-view-switch-slot></span></div>
   </header>
-  <div class="pb-note" data-guide hidden>Daily · Short-term pullbacks in strong stocks. Weekly · Medium-term trend pullbacks and industry recovery. Weekly Pending lists the frozen baseline. Daily Confirm shows the latest confirmation per stock this week. RS 52W compares the stock/SPX close ratio to its prior 252-session high. HIGH marks a new high. 1D–5D indicates days since the most recent high.</div>
+  <div class="pb-note" data-guide hidden>Daily 跟踪强势股的短期回撤，Confirm 每只股票只显示本周最近一次确认。Weekly 观察中期趋势中的回撤和行业修复，Pending 显示基准日固定的待确认名单。RS 52W 比较个股与标普 500 的收盘价比值和此前 252 个交易日的最高值。HIGH 表示创新高，1D–5D 表示距最近一次新高的交易日数。连续点击同一表头三次可恢复默认顺序。</div>
   <div class="pb-note" data-pb-detail hidden></div>
   <div class="watch-table-wrap pullback-stock-wrap" data-view-stock hidden role="region" aria-label="Pullback stocks" tabindex="0">
     <table class="watch-table pullback-stock-table"><thead><tr><th data-secondary-sort="code">Code</th><th data-secondary-sort="rs">RS</th><th data-secondary-sort="change">Change</th><th data-secondary-sort="industry">Industry</th></tr></thead><tbody data-pullback-rows></tbody></table>

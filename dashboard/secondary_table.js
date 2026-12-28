@@ -78,8 +78,8 @@
     node.textContent = reference?.sourceDate ? "RS · " + reference.sourceDate
       + (reference.status === "error" ? " · refresh failed" : "")
       : reference?.status === "error" ? "RS unavailable" : "RS loading…";
-    node.title = "Latest public RS reference (not the observation-date RS or official IBD RS)."
-      + (reference?.status === "error" && reference?.sourceDate ? " Refresh failed; last successful session shown." : "");
+    node.title = "最新公开的 RS 参考值，与观察日 RS 和 IBD 官方评分的口径不同。"
+      + (reference?.status === "error" && reference?.sourceDate ? "刷新失败，显示上次成功获取的数据。" : "");
   }
 
   window.BFSecondaryTable = Object.freeze({order, attach, rsValue, rsDisplay, refreshReferenceInfo});

@@ -20,6 +20,10 @@
 #pullback-view .pb-note { color:var(--muted); font-size:12px; line-height:1.6; margin:0 0 8px; overflow-wrap:anywhere; }
 #pullback-view table { table-layout:fixed; width:100%; }
 #pullback-view table tr > :is(th,td) { width:auto; text-align:center; white-space:normal; overflow-wrap:anywhere; }
+#pullback-view .secondary-sort-button { position:relative; justify-content:center; }
+#pullback-view .secondary-sort-icon { position:absolute; right:0; }
+#pullback-view .pb-code .secondary-sort-button { justify-content:flex-start; }
+#pullback-view .industry-stock-table th:first-child { text-align:left; }
 #pullback-view table tr > .pb-code { color:var(--cyan); text-align:left; font-weight:750; }
 #pullback-view table tr > .pb-rs { width:10%; }
 #pullback-view table tr > .pb-dry { width:9%; }
@@ -32,5 +36,6 @@
   #pullback-view table tr > :is(th,td) { padding:7px 2px; font-size:11px; }
   #pullback-view .industry-stock-table tr > :is(th,td) { width:auto; }
   #pullback-view .secondary-sort-button { padding:0; font-size:10px; }
+  #pullback-view .secondary-sort-icon { right:auto; bottom:0; left:50%; transform:translateX(-50%); }
   #pullback-view .pb-pair button { font-size:11px; padding:5px 6px; }
 }

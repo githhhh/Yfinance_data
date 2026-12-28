@@ -9,7 +9,7 @@
   const rsText = value => value == null ? "N/A" : String(value);
 
   const dryScoreText = value => Number.isInteger(value) && value >= 0 && value <= 3 ? value + "/3" : "—";
-  const dryScoreHelp = "Volume contraction score. One point each for a falling volume trend, an average below the 10-bar average at the peak, and a bar below half that baseline. Reference only.";
+  const dryScoreHelp = "缩量评分，以下三项各计 1 分：成交量趋势下降、平均成交量低于峰值时的 10 期均量、至少一期成交量低于该基准的一半。仅供参考。";
 
   function groupRows(rows, project = group => group, provider = reference()) {
     const grouped = new Map();
@@ -27,7 +27,7 @@
   function buttonHtml(view) {
     const label = view === "STOCK" ? "Stock" : "Industry";
     const next = view === "STOCK" ? "Industry" : "Stock";
-    return `<button type="button" class="view-switch" data-action="toggle-view" aria-label="Switch to ${next} view" title="Switch to ${next} view">
+    return `<button type="button" class="view-switch" data-action="toggle-view" aria-label="Switch to ${next} view" title="切换到${next === "Stock" ? "个股" : "行业"}视角">
       <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14M5 2v6M13 10v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>${label}</span>
     </button>`;
   }
@@ -51,7 +51,7 @@
       const label = toggle.querySelector("span");
       if (label) label.textContent = state.view === "STOCK" ? "Stock" : "Industry";
       toggle.setAttribute("aria-label","Switch to " + next + " view");
-      toggle.title = "Switch to " + next + " view";
+      toggle.title = next === "Stock" ? "切换到个股视角" : "切换到行业视角";
     }
     const active = pane(root,state.view);
     if (active) active.scrollTop = state.viewScroll[state.view] ?? 0;
