@@ -632,6 +632,7 @@ def build_site(
     midweek_path: str | Path,
     window_date: date,
     ga4_measurement_id: str | None = None,
+    fetch_rs: bool = False,
 ) -> Path:
     tagged_index = _with_ga4_tag(
         (DASHBOARD_DIR / "index.html").read_text(encoding="utf-8"),
@@ -658,6 +659,12 @@ def build_site(
     )
     data_dir = output / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
+    from dashboard.services.rs_reference import build_reference
+    rs_reference = build_reference() if fetch_rs else {"available": False}
+    (data_dir / "rs_snapshot.json").write_text(
+        json.dumps(rs_reference, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
     (data_dir / "dashboard.json").write_text(
         json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",
@@ -707,6 +714,7 @@ def main() -> int:
         default=str(PROJECT_ROOT / "us" / "breakout_follow_pool_midweek.csv"),
     )
     parser.add_argument("--window-date", default=None)
+    parser.add_argument("--offline", action="store_true", help="Skip the optional public RS lookup")
     args = parser.parse_args()
 
     output = build_site(
@@ -715,6 +723,7 @@ def main() -> int:
         midweek_path=args.midweek,
         window_date=_parse_date(args.window_date),
         ga4_measurement_id=os.environ.get("GA4_MEASUREMENT_ID"),
+        fetch_rs=not args.offline,
     )
     print(f"Static dashboard built: {output}")
     return 0

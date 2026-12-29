@@ -11,14 +11,18 @@ Omit --pkl to use the newest daily PKL in results_pkl/.
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
 import json
+import logging
 import math
 import os
 import pickle
 import re
+import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 from datetime import date, datetime
 from pathlib import Path
@@ -29,7 +33,8 @@ import pandas as pd
 RESULTS_DIR = Path("results_pkl")
 CACHE_DIR = Path("output/rs_snapshot_cache")
 CACHE_PATH = CACHE_DIR / "rsrating_githhhh_v1.json"
-RS_COMMIT_URL = "https://api.github.com/repos/githhhh/rs-log/commits?path=output/rs_meta.json&per_page=1"
+RS_API = "https://api.github.com/repos/githhhh/rs-log/"
+RS_COMMIT_URL = RS_API + "commits?path=output/rs_meta.json&per_page=1"
 RS_RAW_BASE = "https://raw.githubusercontent.com/githhhh/rs-log"
 REFERENCE_TICKER = "^GSPC"
 LOOKBACKS = (63, 126, 189, 252)
@@ -173,20 +178,61 @@ def cached_anchors(cache: dict) -> tuple[list[float], date]:
 
 def read_remote_text(url: str) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": "Yfinance_data-rs-snapshot/1.0"})
-    with urllib.request.urlopen(req, timeout=15) as response:
-        return response.read().decode("utf-8")
+    token = os.environ.get("GITHUB_TOKEN")
+    if token and url.startswith(RS_API):
+        # Do not forward credentials to a redirect target or the public CDN.
+        req.add_unredirected_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as response:
+            return response.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        if url.startswith(RS_API):
+            headers = exc.headers or {}
+            logging.warning("RS API HTTP %s (remaining=%s, reset_epoch=%s)", exc.code,
+                            headers.get("X-RateLimit-Remaining"), headers.get("X-RateLimit-Reset"))
+        raise
+
+
+def resolve_rs_commit() -> str:
+    """Pin all files to a single revision, even when REST quota is exhausted."""
+    try:
+        commits = json.loads(read_remote_text(RS_COMMIT_URL))
+        latest = commits[0] if isinstance(commits, list) and commits else None
+        sha = latest.get("sha") if isinstance(latest, dict) else None
+    except OSError as exc:
+        logging.warning("RS commit lookup failed (%s), trying Git HEAD", type(exc).__name__)
+        result = subprocess.check_output(
+            ["git", "ls-remote", "https://github.com/githhhh/rs-log.git", "HEAD"],
+            text=True, timeout=20, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        )
+        sha, _, ref = result.strip().partition("\t")
+        if ref != "HEAD":
+            raise RSSnapshotError("Unexpected RS Git reference")
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise RSSnapshotError("Missing RS publication commit")
+    return sha
+
+
+def read_rs_file(sha: str, name: str) -> str:
+    if not re.fullmatch(r"[0-9a-f]{40}", sha) or name not in {
+        "rs_meta.json", "rs_stocks.csv", "rs_industries.csv", "RSRATING.csv"
+    }:
+        raise RSSnapshotError("Invalid RS source")
+    try:
+        return read_remote_text(f"{RS_RAW_BASE}/{sha}/output/{name}")
+    except OSError:
+        blob = json.loads(read_remote_text(f"{RS_API}contents/output/{name}?ref={sha}"))
+        if blob.get("encoding") != "base64":
+            raise RSSnapshotError("RS content unavailable at pinned ref")
+        return base64.b64decode(blob["content"]).decode("utf-8")
 
 
 def fetch_rsrating_anchors() -> tuple[list[float], date]:
-    commits = json.loads(read_remote_text(RS_COMMIT_URL))
-    sha = commits[0]["sha"] if isinstance(commits, list) and commits else ""
-    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
-        raise RSSnapshotError("Missing RS publication commit")
-    base = f"{RS_RAW_BASE}/{sha}/output"
-    meta = json.loads(read_remote_text(f"{base}/rs_meta.json"))
+    sha = resolve_rs_commit()
+    meta = json.loads(read_rs_file(sha, "rs_meta.json"))
     if meta.get("schema_version") != 1:
         raise RSSnapshotError("Invalid RS publication manifest")
-    anchors, source_date = parse_rsrating_csv(read_remote_text(f"{base}/RSRATING.csv"))
+    anchors, source_date = parse_rsrating_csv(read_rs_file(sha, "RSRATING.csv"))
     if source_date.isoformat() != meta.get("market_session"):
         raise RSSnapshotError("RSRATING date differs from publication manifest")
     return anchors, source_date

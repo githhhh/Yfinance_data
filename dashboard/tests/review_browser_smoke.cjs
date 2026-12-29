@@ -1,4 +1,13 @@
 "use strict";
+const rsUrl = "**/data/rs_snapshot.json";
+function softwareSnapshot(rows, scores, rank, members = rows) {
+  return {
+    meta: {schema_version:1,market_session:"2026-10-14",generated_at:"2026-10-14T23:00:00Z",
+      stock_count:rows.length,industry_count:1},
+    stocks: rows.map(({code}) => [code,...scores(code),"Software"]),
+    industries: [["Software",rank,members.map(r=>r.code)]],
+  };
+}
 const {assertDesktopListHeight} = require("./desktop_list_height.cjs");
 // Real Chrome smoke with synthetic A/B data over the generated static site.
 const assert = require("node:assert/strict");
@@ -145,17 +154,10 @@ async function ready() {
         poolRequests++;
         return route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify(payload)});
       });
-      await page.route("**/repos/githhhh/rs-log/commits?**", route => {
+      await page.route(rsUrl, route => {
         rsRequests++;
-        return route.fulfill({json: [{sha: "fixture-sha", commit: {committer: {date: "2026-10-15T00:00:00Z"}}}]});
+        return route.fulfill({json: softwareSnapshot(payload.views.midweek.rows, () => [96,92,91,90], 92)});
       });
-      await page.route("**/githhhh/rs-log/fixture-sha/output/rs_meta.json", route=>route.fulfill({json:{schema_version:1,market_session:"2026-10-14",generated_at:"2026-10-14T23:00:00Z",stock_count:payload.views.midweek.rows.length,industry_count:1}}));
-      await page.route("**/githhhh/rs-log/fixture-sha/output/rs_stocks.csv", route => route.fulfill({
-        body: "Ticker,Percentile,1M_RS_Percentile,3M_RS_Percentile,6M_RS_Percentile,Industry\n" + payload.views.midweek.rows.map(r => r.code + ",96,92,91,90,Software").join("\n")
-      }));
-      await page.route("**/githhhh/rs-log/fixture-sha/output/rs_industries.csv", route => route.fulfill({
-        body: 'Industry,Percentile,Tickers\nSoftware,92,"' + payload.views.midweek.rows.map(r => r.code).join(",") + '"'
-      }));
       await page.route("**/data/pool_exit_watch.json", route => {
         watchRequests++;
         return route.fulfill({json: {
@@ -481,20 +483,13 @@ async function ready() {
           midweek_fallback:false, structure:{status:"EMPTY",rows:[]}
         }});
       });
-      await page.route("**/repos/githhhh/rs-log/commits?**", route => {
+      await page.route(rsUrl, route => {
         rsRequests++;
-        return route.fulfill({json:[{sha:"recovered",commit:{committer:{date:"2026-10-15T00:00:00Z"}}}]});
+        return route.fulfill({json: softwareSnapshot(
+          payload.views.midweek.rows.filter(r=>r.code!=="BELOWOUT"),
+          code => code==="AWEEK" ? [91,90,89,88] : code==="BONLY" ? [98,97,96,95] : [95,90,85,80], 95, payload.views.midweek.rows
+        )});
       });
-      await page.route("**/rs-log/recovered/output/rs_meta.json", route=>route.fulfill({json:{schema_version:1,market_session:"2026-10-14",generated_at:"2026-10-14T23:00:00Z",stock_count:payload.views.midweek.rows.filter(r=>r.code!=="BELOWOUT").length,industry_count:1}}));
-      await page.route("**/rs-log/recovered/output/rs_stocks.csv", route => route.fulfill({
-        body:"Ticker,Percentile,1M_RS_Percentile,3M_RS_Percentile,6M_RS_Percentile,Industry\n"+
-          payload.views.midweek.rows.filter(r=>r.code!=="BELOWOUT").map(r=>
-            r.code+(r.code==="AWEEK"?",91,90,89,88":r.code==="BONLY"?",98,97,96,95":",95,90,85,80")+",Software"
-          ).join("\n")
-      }));
-      await page.route("**/rs-log/recovered/output/rs_industries.csv", route => route.fulfill({
-        body:'Industry,Percentile,Tickers\nSoftware,95,"'+payload.views.midweek.rows.map(r=>r.code).join(",")+'"'
-      }));
       const clickDock = key => page.locator("#view-"+key).click();
       const assertDock = async () => {
         const dims = await page.evaluate(() => {
@@ -647,7 +642,7 @@ async function ready() {
       // A valid unavailable snapshot is a successful fetch, not a network error.
       const unavailable = await browser.newPage({viewport:{width:844,height:390},hasTouch:true,isMobile:true});
       let unavailableRequests=0;
-      await unavailable.route("**/repos/githhhh/rs-log/commits?**", route => route.fulfill({status:503}));
+      await unavailable.route(rsUrl, route => route.fulfill({status:503}));
       await unavailable.route("**/data/pool_exit_watch.json", route => {
         unavailableRequests++;
         return route.fulfill({json:{available:false,dates:{},complete:[],midweek:[],
@@ -679,18 +674,10 @@ async function ready() {
     await page.route("**/data/pool_exit_watch.json", route=>route.fulfill({
       json:{available:true,dates:{},complete:[],midweek:[],structure:{status:"EMPTY",rows:[]}}
     }));
-    await page.route("**/repos/githhhh/rs-log/commits?**", async route=>{
+    await page.route(rsUrl, async route => {
       rsRequests++; await rsGate;
-      await route.fulfill({json:[{sha:"delayed",commit:{committer:{date:"2026-10-15T00:00:00Z"}}}]});
+      return route.fulfill({json: softwareSnapshot(longPayload.views.midweek.rows, () => [95,90,85,80], 95)});
     });
-    await page.route("**/rs-log/delayed/output/rs_meta.json", route=>route.fulfill({json:{schema_version:1,market_session:"2026-10-14",generated_at:"2026-10-14T23:00:00Z",stock_count:longPayload.views.midweek.rows.length,industry_count:1}}));
-    await page.route("**/rs-log/delayed/output/rs_stocks.csv", route=>route.fulfill({
-      body:"Ticker,Percentile,1M_RS_Percentile,3M_RS_Percentile,6M_RS_Percentile,Industry\n"+
-        longPayload.views.midweek.rows.map(r=>r.code+",95,90,85,80,Software").join("\n")
-    }));
-    await page.route("**/rs-log/delayed/output/rs_industries.csv", route=>route.fulfill({
-      body:'Industry,Percentile,Tickers\nSoftware,95,"'+longPayload.views.midweek.rows.map(r=>r.code).join(",")+'"'
-    }));
     await page.goto("http://127.0.0.1:8765/");
     await page.locator(".review-section").waitFor();
     const scrollToEnd = async selector => {
