@@ -49,6 +49,44 @@ async function main(){
   const executablePath=process.env.CHROMIUM_EXECUTABLE||["/usr/bin/google-chrome","/usr/bin/chromium","/usr/bin/chromium-browser"].find(fs.existsSync);
   const browser=await chromium.launch(executablePath?{executablePath,headless:true,args:["--no-sandbox"]}:{channel:"chrome",headless:true});
   try{
+    // The previous flex-wrap moved Help to a different line as counts changed.
+    const mobile=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true});
+    await mobile.route(rsUrl,route=>route.fulfill({json:reference}));
+    await mobile.route("**/data/pullback_confirm.json",route=>route.fulfill({json:fixture}));
+    await mobile.goto(url+"#pullback");
+    const header=mobile.locator("#pullback-view .watch-heading");
+    await header.locator('[data-action="toggle-view"]').waitFor();
+    for(const width of [320,360,375,390,393,430,520,760]){
+      await mobile.setViewportSize({width,height:852});
+      let initial;
+      for(const counts of [["1","376"],["18","234"],["—","—"]]){
+        const layout=await header.evaluate((el,[confirm,pending])=>{
+          el.querySelector("[data-status=confirm]").textContent="Confirm "+confirm;
+          el.querySelector("[data-status=pending]").textContent="Pending "+pending;
+          const box=selector=>{
+            const node=el.querySelector(selector), r=node.getBoundingClientRect();
+            return [Math.round(r.x),Math.round(r.y+r.height/2),Math.round(r.right),node.scrollWidth-node.clientWidth];
+          };
+          return ["h1","[data-help]","[data-action=toggle-view]","[data-frame=daily]","[data-frame=weekly]",
+            "[data-pullback-period]","[data-status=confirm]","[data-status=pending]"].map(box);
+        },counts);
+        for(const row of [layout.slice(0,3),layout.slice(3)]){
+          assert.ok(row.every(([x,y,right,overflow],i)=>Math.abs(y-row[0][1])<=1 && overflow<=1 &&
+            x>=(i?row[i-1][2]:0) && right<=width),width+"px "+JSON.stringify(row));
+        }
+        initial ??= layout.slice(0,3);
+        assert.deepEqual(layout.slice(0,3),initial);
+      }
+    }
+    await mobile.setViewportSize({width:393,height:852});
+    for(const period of ["complete","midweek"]){
+      await header.locator("[data-pullback-period]").selectOption(period);
+      const caption=await header.locator(".watch-filter").evaluate(el=>getComputedStyle(el,"::before").content);
+      assert.equal(JSON.parse(caption).toLowerCase(),period);
+    }
+    await header.locator("[data-help]").click();
+    await mobile.locator("#pullback-view [data-guide]").waitFor();
+    await mobile.close();
     for(const width of [320,390,760,1360]){
       const page=await browser.newPage({viewport:{width,height:760}});
       const errors=[];page.on("pageerror",error=>errors.push(String(error)));
