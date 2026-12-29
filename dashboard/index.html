@@ -90,7 +90,8 @@
   </main>
  <section id="pullback-view" class="watch-layout" data-dashboard-view="pullback" data-view="INDUSTRY" hidden>
   <header class="watch-heading">
-   <div><h1>Pullback</h1><p class="watch-subtitle" data-pullback-date></p><small data-secondary-rs-info></small></div>
+   <h1>Pullback</h1>
+   <div class="pb-caption"><p class="watch-subtitle" data-pullback-date></p><small data-secondary-rs-info></small></div>
    <div class="watch-toolbar">
     <div class="pb-pair" role="group" aria-label="Analysis timeframe">
      <button data-frame="daily" title="日线：跟踪强势股的短期回撤。">Daily</button>
@@ -102,8 +103,11 @@
      <button data-status="confirm">Confirm</button>
      <button data-status="pending">Pending</button>
     </div>
+   </div>
+   <div class="pb-actions">
     <button class="watch-clear" data-help aria-expanded="false" aria-label="回撤复盘说明" title="查看回撤复盘说明">?</button>
-    <span data-view-switch-slot></span></div>
+    <span data-view-switch-slot></span>
+   </div>
   </header>
   <div class="pb-note" data-guide hidden>Daily 跟踪强势股的短期回撤，Confirm 每只股票只显示本周最近一次确认。Weekly 观察中期趋势中的回撤和行业修复，Pending 显示基准日固定的待确认名单。RS 52W 比较个股与标普 500 的收盘价比值和此前 252 个交易日的最高值。HIGH 表示创新高，1D–5D 表示距最近一次新高的交易日数。连续点击同一表头三次可恢复默认顺序。</div>
   <div class="pb-note" data-pb-detail role="status" aria-atomic="true" hidden></div>
