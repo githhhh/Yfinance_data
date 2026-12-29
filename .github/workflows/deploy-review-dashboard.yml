@@ -99,6 +99,7 @@ jobs:
 
       - name: Build static dashboard
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           GA4_MEASUREMENT_ID: ${{ github.event_name != 'pull_request' && vars.GA4_MEASUREMENT_ID || '' }}
         run: python dashboard/build_static.py --output _site
 

@@ -331,6 +331,7 @@ def test_static_site_build_is_self_contained(tmp_path: Path) -> None:
         output / "manifest.webmanifest",
         output / ".nojekyll",
         output / "data" / "dashboard.json",
+        output / "data" / "rs_snapshot.json",
     ):
         assert path.exists(), path
 
@@ -380,8 +381,11 @@ def test_static_site_build_is_self_contained(tmp_path: Path) -> None:
     assert "rs-log" not in app
     for script in ("review_views.js", "pullback_runtime.js"):
         assert "rs-log" not in (output / script).read_text(encoding="utf-8")
-    assert "api.github.com/repos/githhhh/rs-log/commits" in runtime
-    assert "raw.githubusercontent.com/githhhh/rs-log" in runtime
+    assert "./data/rs_snapshot.json" in runtime
+    for script in output.glob("*.js"):
+        source = script.read_text(encoding="utf-8")
+        assert "api.github.com" not in source
+        assert "raw.githubusercontent.com" not in source
     assert "Reference only; never used by Pool, Gate, Top3 or default ordering." in runtime
     assert "Older than Pool" in runtime
     assert "Newer than Pool" in runtime

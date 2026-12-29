@@ -1,4 +1,5 @@
 "use strict";
+const rsUrl = "**/data/rs_snapshot.json";
 const {assertDesktopListHeight} = require("./desktop_list_height.cjs");
 const assert=require("node:assert/strict");
 const fs=require("node:fs"), http=require("node:http"), path=require("node:path");
@@ -36,11 +37,12 @@ const classes={MGNI:["Software",75],U:["Software",95],PANW:["Software",88],TENB:
   FROG:["Software",""],TEST:["Medical Specialties",30],NEW:["Banks",60],OLD:["Banks",50],
   S1:["Semiconductors",30],S2:["Semiconductors",29],S3:["Semiconductors",28]};
 for(const code of waiting)classes[code]=["Software",20];
-const stockCsv="Ticker,Percentile,1M_RS_Percentile,3M_RS_Percentile,6M_RS_Percentile,Industry\n"
-  +Object.entries(classes).map(([code,[industry,rs]])=>[code,rs,rs,rs,rs,industry].join(",")).join("\n");
-const industryCsv="Industry,Percentile,Tickers\n"
-  +Object.entries({Software:85,Banks:91,"Medical Specialties":68,Semiconductors:99}).map(([name,rs])=>
-    name+","+rs+',"'+Object.keys(classes).filter(code=>classes[code][0]===name).join(",")+'"').join("\n");
+const reference={
+  meta:{schema_version:1,market_session:"2026-12-10",generated_at:"2026-12-10T23:00:00Z",stock_count:Object.keys(classes).length,industry_count:4},
+  stocks:Object.entries(classes).map(([code,[industry,rs]])=>[code,...Array(4).fill(rs===""?null:rs),industry]),
+  industries:Object.entries({Software:85,Banks:91,"Medical Specialties":68,Semiconductors:99}).map(([name,rs])=>
+    [name,rs,Object.keys(classes).filter(code=>classes[code][0]===name)])
+};
 async function main(){
   await new Promise(resolve=>serve.listen(0,"127.0.0.1",resolve));
   const url="http://127.0.0.1:"+serve.address().port+"/";
@@ -53,12 +55,9 @@ async function main(){
       let poolRequests=0,rsRequests=0,releaseRS;
       const rsGate=new Promise(resolve=>{releaseRS=resolve});
       page.on("request",r=>{if(r.url().endsWith("/data/dashboard.json"))poolRequests++});
-      await page.route("**/repos/githhhh/rs-log/commits?**",async route=>{
-        rsRequests++;await rsGate;return route.fulfill({json:[{sha:"pullback-rs",commit:{committer:{date:"2026-12-11T00:00:00Z"}}}]});
+      await page.route(rsUrl,async route=>{
+        rsRequests++;await rsGate;return route.fulfill({json:reference});
       });
-      await page.route("**/rs-log/pullback-rs/output/rs_meta.json", route=>route.fulfill({json:{schema_version:1,market_session:"2026-12-10",generated_at:"2026-12-10T23:00:00Z",stock_count:Object.keys(classes).length,industry_count:4}}));
-      await page.route("**/rs-log/pullback-rs/output/rs_stocks.csv",route=>route.fulfill({body:stockCsv}));
-      await page.route("**/rs-log/pullback-rs/output/rs_industries.csv",route=>route.fulfill({body:industryCsv}));
       await page.route("**/data/pullback_confirm.json",route=>route.fulfill({json:fixture}));
       await page.goto(url+"#pullback");
       const panel=page.locator("#pullback-view"), period=panel.locator("[data-pullback-period]"), allPending=panel.locator("[data-status=pending]");
@@ -167,11 +166,11 @@ async function main(){
       data.daily.midweek.industry_rs={Semis:94};
       data.daily.midweek.members.previous=["OLD"];
       if(width===1360){
-        await page.route("**/repos/githhhh/rs-log/commits?**",route=>route.fulfill({json:[{sha:"changed",commit:{committer:{date:"2026-12-11T23:30:00Z"}}}]}));
-        await page.route("**/rs-log/changed/output/rs_meta.json",route=>route.fulfill({json:{schema_version:1,market_session:"2026-12-11",generated_at:"2026-12-11T23:00:00Z",stock_count:1,industry_count:1}}));
-        await page.route("**/rs-log/changed/output/rs_stocks.csv",route=>route.fulfill({body:stockCsv.split("\n")[0]+"\nLSCC,77,77,77,77,Other"}));
-        await page.route("**/rs-log/changed/output/rs_industries.csv",route=>route.fulfill({body:"Industry,Percentile,Tickers\nOther,11,LSCC"}));
-      }else await page.route("**/repos/githhhh/rs-log/commits?**",route=>route.fulfill({status:503}));
+        await page.route(rsUrl, route=>route.fulfill({json:{
+          meta:{schema_version:1,market_session:"2026-12-11",generated_at:"2026-12-11T23:00:00Z",stock_count:1,industry_count:1},
+          stocks:[["LSCC",77,77,77,77,"Other"]],industries:[["Other",11,["LSCC"]]]
+        }}));
+      }else await page.route(rsUrl,route=>route.fulfill({status:503}));
       await page.route("**/data/pullback_confirm.json",route=>route.fulfill({json:data}));
       await page.goto(url+"#pullback");
       const panel=page.locator("#pullback-view");
@@ -254,7 +253,7 @@ async function main(){
       await page.close();
     }
     const page=await browser.newPage();
-    await page.route("**/repos/githhhh/rs-log/commits?**",route=>route.fulfill({status:503}));
+    await page.route(rsUrl,route=>route.fulfill({status:503}));
     await page.route("**/data/pullback_confirm.json",route=>route.fulfill({json:{default_period:"complete",
       complete:{available:false,date:"2026-12-04",groups:[],snapshot_industries:{},members:{pending:[],current:[],previous:null}},
       midweek:{available:true,date:"2026-12-10",groups:[],snapshot_industries:{WAIT:"Original Industry"},members:{pending:["WAIT"],current:[],previous:null}}
@@ -277,11 +276,8 @@ async function main(){
     // use the frozen taxonomy, still preserving the valid individual ratings.
     for(const hasClassification of [true,false]){
       const partial=await browser.newPage({viewport:{width:320,height:760}});
-      await partial.route("**/repos/githhhh/rs-log/commits?**",route=>route.fulfill({json:[{sha:"pullback-partial",commit:{committer:{date:"2026-12-11T00:00:00Z"}}}]}));
-      const csv=hasClassification?stockCsv:stockCsv.split("\n").map(line=>line.slice(0,line.lastIndexOf(","))).join("\n");
-      await partial.route("**/rs-log/pullback-partial/output/rs_meta.json", route=>route.fulfill({json:{schema_version:1,market_session:"2026-12-10",generated_at:"2026-12-10T23:00:00Z",stock_count:Object.keys(classes).length,industry_count:4}}));
-      await partial.route("**/rs-log/pullback-partial/output/rs_stocks.csv",route=>route.fulfill({body:csv}));
-      await partial.route("**/rs-log/pullback-partial/output/rs_industries.csv",route=>route.fulfill({status:503}));
+      const stocks=hasClassification?reference.stocks:reference.stocks.map(row=>[...row.slice(0,-1),""]);
+      await partial.route(rsUrl,route=>route.fulfill({json:{...reference,stocks,industries:null}}));
       await partial.route("**/data/pullback_confirm.json",route=>route.fulfill({json:fixture}));
       await partial.goto(url+"#pullback");
       const pp=partial.locator("#pullback-view");
@@ -300,7 +296,7 @@ async function main(){
     // including the unavailable-reference case (no invented industry rating).
     const live=JSON.parse(fs.readFileSync(path.join(root,"data/pullback_confirm.json"),"utf8"));
     const livePage=await browser.newPage({viewport:{width:320,height:760}});
-    await livePage.route("**/repos/githhhh/rs-log/commits?**",route=>route.fulfill({status:503}));
+    await livePage.route(rsUrl,route=>route.fulfill({status:503}));
     await livePage.goto(url+"#pullback");
     const lp=livePage.locator("#pullback-view");
     await lp.locator("[data-frame=weekly]").click();

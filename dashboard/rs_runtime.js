@@ -4,10 +4,7 @@
   const app = document.getElementById("app");
   if (!app) return;
 
-  const COMMIT_URL = "https://api.github.com/repos/githhhh/rs-log/commits?path=output/rs_meta.json&per_page=1";
-  const META_URL = (sha) => `https://raw.githubusercontent.com/githhhh/rs-log/${sha}/output/rs_meta.json`;
-  const CSV_URL = (sha) => `https://raw.githubusercontent.com/githhhh/rs-log/${sha}/output/rs_stocks.csv`;
-  const INDUSTRY_CSV_URL = (sha) => `https://raw.githubusercontent.com/githhhh/rs-log/${sha}/output/rs_industries.csv`;
+  const SNAPSHOT_URL = "./data/rs_snapshot.json";
 
   // Contract: Reference only; never used by Pool, Gate, Top3 or default ordering.
   let dashboard = null;
@@ -80,63 +77,23 @@
       .replaceAll("'", "&#039;");
   }
 
-  function parseCsvLine(line) {
-    const cells = [];
-    let value = "";
-    let quoted = false;
-    for (let index = 0; index < line.length; index += 1) {
-      const char = line[index];
-      if (char === '"') {
-        if (quoted && line[index + 1] === '"') {
-          value += '"';
-          index += 1;
-        } else {
-          quoted = !quoted;
-        }
-      } else if (char === "," && !quoted) {
-        cells.push(value);
-        value = "";
-      } else {
-        value += char;
-      }
-    }
-    cells.push(value);
-    return cells;
-  }
-
   function percentile(value) {
-    const raw = String(value ?? "").trim();
-    if (!raw) return null;
-    const parsed = Number(raw);
-    return Number.isFinite(parsed) && parsed >= 0 && parsed <= 99 ? Math.round(parsed) : null;
+    if (value === null || (Number.isInteger(value) && value >= 0 && value <= 99)) return value;
+    throw new Error("Invalid RS percentile");
   }
 
-  function parseRatings(csvText) {
-    const lines = csvText.split(/\r?\n/).filter((line) => line.trim());
-    if (!lines.length) throw new Error("RS CSV is empty");
-    const headers = parseCsvLine(lines[0]).map((value) => value.trim());
-    const index = Object.fromEntries(headers.map((name, position) => [name, position]));
-    for (const required of ["Ticker", "Percentile", "1M_RS_Percentile", "3M_RS_Percentile", "6M_RS_Percentile"]) {
-      if (!(required in index)) throw new Error(`RS CSV missing ${required}`);
-    }
-
+  function parseRatings(rows) {
     const ratings = new Map();
-    for (const line of lines.slice(1)) {
-      const cells = parseCsvLine(line);
-      const code = String(cells[index.Ticker] ?? "").trim().toUpperCase();
-      if (!code) continue;
+    for (const [code, current, m1, m3, m6, industry] of rows) {
+      if (!code || typeof code !== "string" || typeof industry !== "string" || ratings.has(code))
+        throw new Error("Invalid stock RS snapshot");
       ratings.set(code, {
-        industry: index.Industry === undefined ? "" : String(cells[index.Industry] ?? "").trim(),
-        current: percentile(cells[index.Percentile]),
-        m1: percentile(cells[index["1M_RS_Percentile"]]),
-        m3: percentile(cells[index["3M_RS_Percentile"]]),
-        m6: percentile(cells[index["6M_RS_Percentile"]]),
+        industry, current: percentile(current), m1: percentile(m1),
+        m3: percentile(m3), m6: percentile(m6),
       });
     }
-    if (!ratings.size) throw new Error("RS CSV contains no ticker rows");
     return ratings;
   }
-
 
   function industryKey(name) {
     return String(name ?? "").normalize("NFKC")
@@ -145,29 +102,17 @@
       .replace(/\s+/g, " ").trim().toLowerCase();
   }
 
-  function parseIndustries(csvText) {
-    const lines = csvText.split(/\r?\n/).filter((line) => line.trim());
-    if (!lines.length) throw new Error("Industry RS CSV is empty");
-    const headers = parseCsvLine(lines[0]).map((value) => value.trim());
-    const index = Object.fromEntries(headers.map((name, position) => [name, position]));
-    for (const required of ["Industry", "Percentile", "Tickers"]) {
-      if (!(required in index)) throw new Error(`Industry RS CSV missing ${required}`);
-    }
+  function parseIndustries(rows) {
     const ratings = new Map();
     const members = new Map();
-    for (const line of lines.slice(1)) {
-      const cells = parseCsvLine(line);
-      const name = String(cells[index.Industry] ?? "").trim();
+    for (const [name, score, tickers] of rows) {
       const key = industryKey(name);
-      if (!key || ratings.has(key)) continue;
-      const rank = percentile(cells[index.Percentile]);
-      ratings.set(key, { name, rs: rank });
-      for (const token of String(cells[index.Tickers] ?? "").split(",")) {
-        const code = token.trim().toUpperCase();
+      if (!key || ratings.has(key) || !Array.isArray(tickers)) throw new Error("Invalid industry RS snapshot");
+      ratings.set(key, { name, rs: percentile(score) });
+      for (const code of tickers) {
         if (code && !members.has(code)) members.set(code, name);
       }
     }
-    if (!ratings.size) throw new Error("Industry RS CSV contains no industries");
     return { ratings, members };
   }
 
@@ -489,7 +434,7 @@
     if (state === "unavailable") note = "Public RS reference is unavailable. Pool review is unaffected.";
     if (state === "refresh_failed") note = "Refresh failed. Showing the last successfully loaded RS data.";
     if (state === "loading") note = "Loading public RS reference…";
-    if (state === "refreshing") note = "Refreshing public RS reference…";
+    if (state === "refreshing") note = "Reloading site RS snapshot…";
 
     return `
       <div class="rs-popover-head">
@@ -502,7 +447,7 @@
       ${note ? `<div class="rs-disclaimer">${note}</div>` : ""}
       <div class="rs-meta-grid">
         <span>RS market session</span><b>${escapeHtml(reference.sourceDate || "N/A")}</b>
-        <span>Published (ET)</span><b>${escapeHtml(reference.publishedDate || "N/A")}</b>
+        <span>Generated (ET)</span><b>${escapeHtml(reference.publishedDate || "N/A")}</b>
         <span>Pool snapshot</span><b>${escapeHtml(poolDate || "N/A")}</b>
       </div>
       <div class="rs-disclaimer">Public reference · not official IBD RS</div>
@@ -576,32 +521,17 @@
     scheduleRefresh();
 
     try {
-      const commitResponse = await fetch(COMMIT_URL, { cache: "no-store" });
-      if (!commitResponse.ok) throw new Error(`RS metadata HTTP ${commitResponse.status}`);
-      const commits = await commitResponse.json();
-      const latest = Array.isArray(commits) ? commits[0] : null;
-      const sha = latest?.sha;
-      const timestamp = latest?.commit?.committer?.date;
-      if (!sha || !timestamp) throw new Error("RS metadata is incomplete");
-
-      const publishedDate = nyDate(timestamp);
-      if (!publishedDate) throw new Error("RS publication date is invalid");
-
-      const [metaResponse, csvResponse, industryResponse] = await Promise.all([
-        fetch(META_URL(sha), { cache: "force-cache" }),
-        fetch(CSV_URL(sha), { cache: "force-cache" }),
-        fetch(INDUSTRY_CSV_URL(sha), { cache: "force-cache" }).catch(() => null),
-      ]);
-      if (!metaResponse.ok) throw new Error(`RS manifest HTTP ${metaResponse.status}`);
-      const meta = parseManifest(await metaResponse.json(), publishedDate);
+      const response = await fetch(SNAPSHOT_URL, { cache: "no-cache" });
+      if (!response.ok) throw new Error('RS snapshot HTTP ' + response.status);
+      const snapshot = await response.json();
+      const publishedDate = nyDate(snapshot.meta?.generated_at);
+      if (!publishedDate) throw new Error("RS snapshot date is invalid");
+      const meta = parseManifest(snapshot.meta, publishedDate);
       const sourceDate = meta.market_session;
-      if (!csvResponse.ok) throw new Error(`RS CSV HTTP ${csvResponse.status}`);
-      const stockRatings = parseRatings(await csvResponse.text());
+      const stockRatings = parseRatings(snapshot.stocks);
       if (stockRatings.size !== meta.stock_count) throw new Error("RS stock count differs from manifest");
-      // Both snapshots are pinned to one repository commit. Industry failures do not hide stocks.
       try {
-        if (!industryResponse?.ok) throw new Error(`Industry RS HTTP ${industryResponse?.status ?? "unavailable"}`);
-        const parsed = parseIndustries(await industryResponse.text());
+        const parsed = parseIndustries(snapshot.industries);
         if (parsed.ratings.size !== meta.industry_count) throw new Error("RS industry count differs from manifest");
         industries = { status: "ready", ...parsed, error: null };
       } catch (industryError) {

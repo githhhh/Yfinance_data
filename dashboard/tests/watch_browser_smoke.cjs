@@ -1,4 +1,5 @@
 "use strict";
+const rsUrl = "**/data/rs_snapshot.json";
 const {assertDesktopListHeight} = require("./desktop_list_height.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -141,18 +142,16 @@ const waitForServer = async () => {
       let watchRequests=0, poolRequests=0, rsRequests=0;
       let releaseRS;
       const rsGate=new Promise(resolve=>{releaseRS=resolve});
-      await page.route("**/repos/githhhh/rs-log/commits?**",async route=>{
+      await page.route(rsUrl, async route=>{
         rsRequests++;
         await rsGate;
-        return route.fulfill({json:[{sha:"watch-rs",commit:{committer:{date:"2026-11-10T00:00:00Z"}}}]});
+        const values={CONFIRM:90,DUAL:25,ENDED:99,NEAR:7,WAIT:85,NOOBS:null};
+        return route.fulfill({json:{
+          meta:{schema_version:1,market_session:"2026-11-09",generated_at:"2026-11-09T23:00:00Z",stock_count:6,industry_count:1},
+          stocks:Object.entries(values).map(([code,score])=>[code,score,90,90,90,"Software"]),
+          industries:[["Software",80,["CONFIRM","DUAL","ENDED","NEAR","WAIT"]]]
+        }});
       });
-      await page.route("**/rs-log/watch-rs/output/rs_meta.json", route=>route.fulfill({json:{schema_version:1,market_session:"2026-11-09",generated_at:"2026-11-09T23:00:00Z",stock_count:6,industry_count:1}}));
-      await page.route("**/rs-log/watch-rs/output/rs_stocks.csv",route=>route.fulfill({
-        body:"Ticker,Percentile,1M_RS_Percentile,3M_RS_Percentile,6M_RS_Percentile,Industry\nCONFIRM,90,90,90,90,Software\nDUAL,25,25,25,25,Software\nENDED,99,99,99,99,Software\nNEAR,7,7,7,7,Software\nWAIT,85,85,85,85,Software\nNOOBS,,90,90,90,Software"
-      }));
-      await page.route("**/rs-log/watch-rs/output/rs_industries.csv",route=>route.fulfill({
-        body:'Industry,Percentile,Tickers\nSoftware,80,"CONFIRM,DUAL,ENDED,NEAR,WAIT"'
-      }));
       page.on("request",r=>{ if(r.url().endsWith("/data/dashboard.json"))poolRequests++; });
       await page.route("**/data/pool_exit_watch.json",route=>{watchRequests++;return route.fulfill({
         status:200,contentType:"application/json",

@@ -19,18 +19,13 @@ TABLE = (DASH / "table_enhancements.js").read_text(encoding="utf-8")
 
 
 def test_reference_uses_own_rs_same_commit_without_changing_pool() -> None:
-    assert "githhhh/rs-log" in RS
-    assert "output/rs_stocks.csv" in RS
-    assert "output/rs_industries.csv" in RS
-    assert "INDUSTRY_CSV_URL(sha)" in RS
-    assert "CSV_URL(sha)" in RS
-    assert "META_URL(sha)" in RS
-    assert "path=output/rs_meta.json" in RS
+    assert "./data/rs_snapshot.json" in RS
+    assert "parseRatings(snapshot.stocks)" in RS
     assert "sourceDate = meta.market_session" in RS
-    assert "parseIndustries(await industryResponse.text())" in RS
+    assert "parseIndustries(snapshot.industries)" in RS
     assert 'app.dispatchEvent(new CustomEvent("bf-rs-updated"))' in RS
     assert "status: \"error\"" in RS
-    assert "industry: index.Industry" in RS
+    assert "industry, current: percentile(current)" in RS
     assert '["industry_rs", "IND RS"]' in APP
     assert 'if (field === "industry_rs")' in APP
     # No new authoritative data fields / publications in this feature.
@@ -77,14 +72,14 @@ function eq(actual, expected) {
   }
 }
 if (mode === "parse") {
-  const helpers = part("  function parseCsvLine(", "  function parseRatings(")
+  const helpers = part("  function percentile(", "  function parseRatings(")
     + part("  function industryKey(", "  function industryForCode(");
-  const parse = new Function("csv", helpers + "\nreturn parseIndustries(csv);");
-  const csv = 'Rank,Industry,Sector,Relative Strength,Percentile,1M_RS_Percentile,3M_RS_Percentile,6M_RS_Percentile,Tickers\n'
-    + '1,"Semiconductors",Technology,116,97,88,99,95,"SMTC,NVDA,MPWR"\n'
-    + '2,"Software—Infrastructure",Technology,89,76,62,50,32,"CRWD,PANW"\n'
-    + '3,"Oil, Gas",Energy,84,70,68,62,55,"OXY,COP"';
-  const result = parse(csv);
+  const parse = new Function("rows", helpers + "\nreturn parseIndustries(rows);");
+  const result = parse([
+    ["Semiconductors",97,["SMTC","NVDA","MPWR"]],
+    ["Software—Infrastructure",76,["CRWD","PANW"]],
+    ["Oil, Gas",70,["OXY","COP"]]
+  ]);
   eq(result.ratings.get("semiconductors").rs, 97);
   eq(result.ratings.get("software - infrastructure").rs, 76);
   eq(result.members.get("NVDA"), "Semiconductors");

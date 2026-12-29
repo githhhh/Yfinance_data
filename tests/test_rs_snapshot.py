@@ -311,3 +311,63 @@ def test_publication_rejects_anchor_newer_than_local_history(monkeypatch, tmp_pa
     monkeypatch.setattr(rs_snapshot, "RESULTS_DIR", tmp_path)
     with pytest.raises(rs_snapshot.RSSnapshotError, match="absent from benchmark"):
         rs_snapshot.run(["^GSPC"], pkl_path=pkl)
+
+
+def test_rate_limit_uses_git_head_and_validates_ref(monkeypatch):
+    from urllib.error import HTTPError
+    import subprocess
+
+    def denied(url):
+        raise HTTPError(url, 403, "rate limit exceeded", {"X-RateLimit-Remaining": "0"}, None)
+
+    monkeypatch.setattr(rs_snapshot, "read_remote_text", denied)
+    sha = "d" * 40
+
+    def git(command, **kwargs):
+        assert command == ["git", "ls-remote", "https://github.com/githhhh/rs-log.git", "HEAD"]
+        assert 0 < kwargs["timeout"] <= 30
+        return sha + "\tHEAD\n"
+
+    monkeypatch.setattr(subprocess, "check_output", git)
+    assert rs_snapshot.resolve_rs_commit() == sha
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **kw: "bad\tHEAD\n")
+    with pytest.raises(rs_snapshot.RSSnapshotError):
+        rs_snapshot.resolve_rs_commit()
+
+
+def test_auth_only_on_rs_api_without_redirect_forwarding(monkeypatch):
+    from io import BytesIO
+    from urllib import request
+
+    monkeypatch.setenv("GITHUB_TOKEN", "fixture")
+    requests = []
+
+    def open_url(req, timeout):
+        requests.append(req)
+        return BytesIO(b"ok")
+
+    monkeypatch.setattr(request, "urlopen", open_url)
+    for url in [rs_snapshot.RS_COMMIT_URL, rs_snapshot.RS_RAW_BASE + "/file",
+                "https://api.github.com.example.org/repos/githhhh/rs-log/commits"]:
+        rs_snapshot.read_remote_text(url)
+    assert requests[0].get_header("Authorization") == "Bearer fixture"
+    assert "Authorization" not in requests[0].headers
+    assert all(not r.has_header("Authorization") for r in requests[1:])
+
+
+def test_raw_outage_uses_same_commit_on_contents_api(monkeypatch):
+    sha = "e" * 40
+    urls = []
+
+    def read(url):
+        urls.append(url)
+        if len(urls) == 1:
+            raise OSError("unavailable")
+        return '{"encoding":"base64","content":"b2s="}'
+
+    monkeypatch.setattr(rs_snapshot, "read_remote_text", read)
+    assert rs_snapshot.read_rs_file(sha, "rs_stocks.csv") == "ok"
+    assert urls == [
+        f"{rs_snapshot.RS_RAW_BASE}/{sha}/output/rs_stocks.csv",
+        f"{rs_snapshot.RS_API}contents/output/rs_stocks.csv?ref={sha}",
+    ]
