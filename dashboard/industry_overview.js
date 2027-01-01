@@ -42,7 +42,10 @@
       stock.near = !missing && pool.isNearBreakout(row);
       stock.action = [a,b].includes("ACTIONABLE");
       stock.unconfirmed = !stock.action && [a,b].includes("UNCONFIRMED");
-      stock.inspectPool = Boolean(a || b || stock.near);
+      // Carry the same status into the Pool projection even if its saved
+      // filters happen to match the other buy point for the same ticker.
+      stock.poolStatus = stock.near ? "NEAR_BREAKOUT" : stock.action ? "ACTIONABLE"
+        : stock.unconfirmed ? "UNCONFIRMED" : [a,b].includes("EXTENDED") ? "EXTENDED" : a || b;
       stock.pool = stock.near ? "临近突破" : stock.action ? "可操作" : stock.unconfirmed ? "未确认"
         : [a,b].includes("EXTENDED") ? "已超区间" : [a,b].includes("BELOW_TRIGGER") ? "触发价下"
         : missing ? "缺数据" : row.review_membership === "OUT" ? "已离池" : "跟踪中";
@@ -54,7 +57,11 @@
     for (const [field,view] of [["daily",pullback?.daily?.[period]],["weekly",pullback?.[period]]]) {
       available[field] = Boolean(view?.available && view.date === date);
       if (!available[field]) continue;
-      for (const code of view.members.pending) get(code)[field] = "待确认";
+      for (const code of view.members.pending) {
+        const stock = get(code);
+        stock[field] = "待确认";
+        if (field==="daily") stock.dailyPending = true;
+      }
       for (const code of view.members.current) get(code)[field] = "已确认";
     }
     available.exit = Boolean(history?.available && (!mid || !history.midweek_fallback) && history.dates[period] === date);
@@ -95,17 +102,19 @@
     line.className = "industry-detail-row";
     const cell = line.insertCell();
     cell.colSpan = detail.cells.length;
-    const parts = [["Pool",r.pool && r.pool+(r.out && r.pool!=="已离池"?" · 已离池":""),r.inspectPool?"pool":null],["日线",r.daily,"pullback","daily"],
+    const parts = [["Pool",r.pool && r.pool+(r.out && r.pool!=="已离池"?" · 已离池":""),r.poolStatus?"pool":null],["日线",r.daily,"pullback","daily"],
+      ["日线",r.dailyPending && r.daily==="已确认" ? "待确认" : null,"pullback","daily"],
       ["周线",r.weekly,"pullback","weekly"],["离池观察",r.exit,"exit"],["结构",r.structure,"structure"]];
     for (const [label,value,target,frame] of parts) {
       if (!value) continue;
       const item=document.createElement(target?"button":"span");
       item.textContent=label+" · "+value+(target?" ›":"");
       if (target) item.addEventListener("click",()=>window.BFNavigation.inspect(target,
-        {code,mid:model.mid,frame,pending:value==="待确认"}));
+        {code,mid:model.mid,frame,poolStatus:r.poolStatus,pending:value==="待确认"}));
       cell.append(item);
     }
     if (r.note) cell.append(document.createTextNode(r.note));
+    if (r.dailyPending && r.daily==="已确认") cell.append(document.createTextNode("本周有确认，当前另有待确认记录"));
   }
 
   function render() {

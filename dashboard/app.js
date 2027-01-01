@@ -1410,12 +1410,26 @@
     if (industryRefreshPending) refreshIndustryReference();
     syncSelectionLayout();
   });
+  function alignPoolInspection(detail) {
+    const rows = rowsForPeriod();
+    const visible = filterRows(rows).find(row=>row.code===detail.code);
+    if (visible && displayStatus(visible)===detail.poolStatus) return;
+    // Use the existing status filter to resolve the intended A/B reference.
+    // Never synthesize an entry or leave contradictory quick filters active.
+    Object.assign(state,defaultPeriodContext(state.period),{scope:"ALL_SIGNALS"});
+    const row = rows.find(r=>r.code===detail.code);
+    if (row && detail.poolStatus && displayStatus(row)!==detail.poolStatus &&
+        filterRows([row],"status").length) {
+      state.status=detail.poolStatus;
+      if (!filterRows([row]).length) state.status="ALL";
+    }
+  }
+
   app.addEventListener("bf-inspect", ({detail}) => {
     if (!data || !state) return;
     savePeriodContext();
     restorePeriodContext(detail.mid ? "MIDWEEK" : "WEEKEND");
-    if (!filterRows(rowsForPeriod()).some(row=>row.code===detail.code))
-      Object.assign(state,defaultPeriodContext(state.period),{scope:"ALL_SIGNALS"});
+    alignPoolInspection(detail);
     state.view="STOCK";
     state.selected[state.period]=detail.code;
     render();

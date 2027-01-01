@@ -140,6 +140,28 @@ async function ready() {
     .find(p => fs.existsSync(p));
   const browser = await chromium.launch(executablePath ? { executablePath, headless: true, args: ["--no-sandbox"] } : { channel: "chrome", headless: true });
   try {
+    // A saved Pool view may contain the correct ticker but point to a different
+    // price. Follow the real overview link, not a synthetic filter click.
+    for (const width of [390,1360]) {
+      const page=await browser.newPage({viewport:{width,height:840}});
+      const snapshot=structuredClone(payload);
+      snapshot.views.midweek.rows=[{...dual,review_membership:"IN",review_data_available:true,
+        ibd_entry_status:"UNCONFIRMED",review_b_price:185,review_b_pct:2,
+        review_b_close:188.7,review_b_date:"2026-10-14",review_b_rule:"pivot"}];
+      await page.route("**/data/dashboard.json",r=>r.fulfill({json:snapshot}));
+      await page.route(rsUrl,r=>r.fulfill({json:softwareSnapshot(snapshot.views.midweek.rows,()=>[96,92,91,90],92)}));
+      await page.route("**/data/pullback_confirm.json",r=>r.fulfill({status:503}));
+      await page.route("**/data/pool_exit_watch.json",r=>r.fulfill({status:503}));
+      await page.goto("http://127.0.0.1:8765/");
+      await page.locator('#overview [data-industry="Software"]').click({timeout:7000});
+      await page.locator('#overview tr[data-code="DUAL"]').click();
+      await page.locator('#overview .industry-detail-row button').filter({hasText:"可操作"}).click();
+      const selected=page.locator('.review-table tr.selected[data-code="DUAL"]');
+      await selected.waitFor({timeout:7000});
+      assert.equal(await selected.locator(".bp-status-line.is-active .status-text").innerText(),"ACTIONABLE");
+      assert.match(await page.locator(width<=760?".mobile-detail-row":".selected-strip").innerText(),/185/);
+      await page.close();
+    }
     for (const viewport of [
       { width: 1680, height: 960 }, { width: 1360, height: 900 },
       { width: 1200, height: 900 }, { width: 900, height: 900 }, { width: 800, height: 900 },

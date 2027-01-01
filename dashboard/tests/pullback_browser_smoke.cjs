@@ -324,11 +324,19 @@ async function main(){
       assert.equal(await row.locator(".pb-to_trigger").textContent(),"-1.32%");
       assert.equal(await detail.textContent(),"");
       await row.click();
-      assert.equal((await detail.innerText()).includes("To trigger -1.32%"),width<=760);
+      assert.equal((await detail.innerText()).includes("RS 52W HIGH"),width<=760);
+      assert.ok(await row.locator(".pb-to_trigger").isVisible());
+      assert.equal(await row.locator(".pb-line").isVisible(),width>760);
+      assert.ok(await panel.locator("[data-secondary-sort=to_trigger] button").isVisible());
       assert.doesNotMatch(await detail.innerText(),/Peak Close/);
       await panel.locator('[data-action="toggle-view"]').click();
       await panel.locator(".industry-group-toggle").click();
       const industryRow=panel.locator('.industry-stock-table tr[data-code="LSCC"]');
+      assert.ok(await industryRow.locator(".pb-to_trigger").isVisible());
+      const distanceHeader=panel.locator(".industry-stock-table th:last-child button");
+      await distanceHeader.click();
+      assert.equal(await distanceHeader.locator("..").getAttribute("aria-sort"),"descending");
+      assert.ok(await industryRow.evaluate(row=>row.scrollWidth<=row.clientWidth+1));
       const industryTop=await industryRow.evaluate(el=>el.getBoundingClientRect().top);
       await industryRow.click();
       assert.doesNotMatch(await detail.innerText(),/Semis/);
@@ -348,6 +356,24 @@ async function main(){
       await panel.locator("[data-pullback-period]").selectOption("complete");
       await panel.getByText("Daily unavailable",{exact:true}).waitFor();
       assert.equal(await panel.locator("tr[data-code]").count(),0);
+      // One symbol can have a confirmation this week and a separate pending setup.
+      await page.route("**/data/dashboard.json",r=>r.fulfill({json:{
+        default_period:"MIDWEEK",meta:{midweek_available:true,midweek_snapshot_date:"2026-12-10"},
+        views:{weekend:{rows:[]},midweek:{rows:[]}},ui:{flow_meta:{},status_meta:{},setup_options:[]}
+      }}));
+      await page.route("**/data/pool_exit_watch.json",r=>r.fulfill({status:503}));
+      await page.goto(url+"#industry");
+      const home=page.locator("#overview");
+      await home.locator('[data-summary="repair"]').click();
+      await home.locator(".industry-group-toggle").click();
+      assert.equal(await home.locator("tr[data-code]").count(),1);
+      await home.locator("tr[data-code]").click();
+      const actions=home.locator(".industry-detail-row button");
+      assert.equal(await actions.count(),2);
+      await actions.filter({hasText:"待确认"}).click();
+      await row.waitFor();
+      assert.equal(await panel.locator("[data-status=pending]").getAttribute("aria-pressed"),"true");
+      assert.equal(await row.getAttribute("aria-selected"),"true");
       assert.deepEqual(errors,[]);
       await page.close();
     }
