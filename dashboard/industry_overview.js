@@ -107,21 +107,26 @@
       +(source && source!==date?" · 相对强度参考 "+source:"")
       +(missing.length?" · 缺少同日数据："+missing.join("、"):"");
     hint.textContent = repair ? "日线、周线按回撤确认计数，收复上沿来自离池观察。点击行业查看个股。"
-      : "点击表头排序，展开行业查看个股。跟踪数按股票去重，临近突破和可操作来自 Pool。";
+      : "点击表头排序，展开行业后点股票查看来源。跟踪数跨策略去重，临近突破和可操作来自 Pool。";
     const count = (field,test) => g => available[field]===false ? null : g.rows.filter(test).length;
+    const metric=(label,source,test)=>[label,count(source,test),null,true];
     const metrics = repair ? [
-      ["日线确认",count("daily",r=>r.daily==="已确认")],
-      ["周线确认",count("weekly",r=>r.weekly==="已确认")],
-      ["收复上沿",count("exit",r=>r.reclaimed)]
+      metric("日线确认","daily",r=>r.daily==="已确认"),
+      metric("周线确认","weekly",r=>r.weekly==="已确认"),
+      metric("收复上沿","exit",r=>r.reclaimed)
     ] : [
-      ["跟踪数",g=>g.rows.length],["临近突破",count("pool",r=>r.near)],["可操作",count("pool",r=>r.action)]
+      ["跟踪数",g=>g.rows.length],metric("临近突破","pool",r=>r.near),metric("可操作","pool",r=>r.action)
     ];
     const columns = repair ? ["股票","相对强度","日线回撤","周线回撤","离池观察"]
       : ["股票","相对强度","突破状态","结构观察"];
     const values = r=>[r.code,views.stockRS(r.code),...(repair?[r.daily,r.weekly,r.exit]:[r.pool,r.structure])];
     const html = views.industryHtml({groups,columns,values,metrics,scope:repair?"repair":"breakout",
       expanded:state.expandedIndustries, ...views.referencePresentation(rows.length>0),
-      rowHtml:r=>`<tr data-code="${escape(r.code)}">${values(r).map(v=>"<td>"+escape(v)+"</td>").join("")}</tr>`
+      rowHtml:r=>{
+        const events=["临近突破","可操作","已确认","收复上沿"];
+        const cells=values(r).map((v,i)=>`<td${i>1 && events.includes(v)?" data-event":""}>${escape(v)}</td>`);
+        return `<tr data-code="${escape(r.code)}">${cells.join("")}</tr>`;
+      }
     });
     views.replaceIndustry(panel,html,state,select,()=>selected);
     if (selected) { const prior=selected; selected=null; select(prior); }

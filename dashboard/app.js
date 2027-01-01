@@ -786,6 +786,12 @@
   }
 
   function industryStockRows(rows) {
+    // Copy in the same order shown after parent and independent child sorts.
+    const visibleOrder = app.querySelectorAll("[data-industry-list] tr[data-code]");
+    if (visibleOrder.length===rows.length) {
+      const byCode = new Map(rows.map(row=>[row.code,row]));
+      return Array.from(visibleOrder,el=>byCode.get(el.dataset.code));
+    }
     return industryGroups(rows).flatMap((group) => group.rows);
   }
 

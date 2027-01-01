@@ -935,7 +935,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 .industry-list {
   display: flex; flex-direction: column; gap: 4px; min-height: 80px;
   max-height: 58vh; overflow-x: hidden; overflow-y: auto;
-  overscroll-behavior: contain; padding: 1px;
+  overscroll-behavior: contain; padding: 1px; scroll-padding-top: 48px;
 }
 .industry-group {
   overflow: hidden; flex: 0 0 auto; min-width: 0;
@@ -1286,7 +1286,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   .sector-head,.sector-grid .industry-group-toggle { padding:0 2px; font-size:11px; }
   .sector-head > :first-child { padding-left:17px; }
   .sector-grid .industry-title { gap:1px; }
-  .sector-grid .industry-chevron { width:14px; flex-basis:14px; }
+  .sector-grid .industry-chevron { width:14px; height:14px; flex-basis:14px; }
   .sector-grid .industry-group-body { padding:0 2px 4px; }
   .sector-grid .industry-stock-table tr > :is(th,td) { font-size:11px; padding:4px 1px; white-space:normal; overflow-wrap:anywhere; }
   .sector-grid .industry-stock-table tr > :first-child { padding-left:3px; }
@@ -1298,3 +1298,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 #overview .industry-detail-row :is(button,span) { display:inline-block; margin:3px; padding:6px 9px; border:1px solid #365162; border-radius:6px; background:#10262f; color:#b8cddd; font:inherit; }
 #overview .industry-detail-row button { color:#68e5ce; cursor:pointer; }
 #overview .industry-detail-row button:hover { background:#1b403f; }
+
+/* Preserve the industry context when following a signal on a small screen. */
+#overview .metric[data-present] { color:#56dfca; font-weight:650; }
+#overview .metric[data-empty] { color:#8398a9; }
+#overview .industry-stock-table td[data-event] { color:#56dfca; }
+#overview .industry-group-body td:not(.industry-detail-row td) { overflow-wrap:anywhere; white-space:normal; }
+@media (max-width: 480px) {
+  #overview .industry-stock-table[data-columns="5"] tr > :first-child { width:21%; }
+  #overview .sector-head .rank-button, #app .sector-head .rank-button { max-width: 4.3em; }
+  .dock-items button { font-size:clamp(9px,2.65vw,10px); }
+}

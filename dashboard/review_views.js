@@ -93,9 +93,10 @@
       ${groups.map((group,index)=>{
         const opened = expanded.has(group.name);
         const keys = fields.map(([,get])=>get(group));
-        const cells = fields.slice(1).map(([,get,format],i)=>{
+        const cells = fields.slice(1).map(([, ,format,highlight],i)=>{
           const value = keys[i+1];
-          return `<span class="metric">${format?format(value,group):esc(value??"—")}</span>`;
+          const mark = highlight && value != null ? value>0?" data-present":" data-empty" : "";
+          return `<span class="metric"${mark}>${format?format(value,group):esc(value??"—")}</span>`;
         }).join("");
         const body = group.rows.map((row,i)=>{
           const raw = values ? values(row) : [row.code,rating(row.code)];
@@ -198,7 +199,8 @@
       index = Math.min(visibleRows.length-1,Math.max(0,index+(event.key==="ArrowDown"?1:-1)));
       const target = visibleRows[index];
       if (target.dataset.code!==current) target.click();
-      const shellRect = industryShell.getBoundingClientRect();
+      const bounds = industryShell.getBoundingClientRect();
+      const shellRect = {top:bounds.top+(industryShell.querySelector(".sector-head")?.offsetHeight||0),bottom:bounds.bottom};
       const rowRect = target.getBoundingClientRect();
       if (rowRect.top < shellRect.top) industryShell.scrollTop += rowRect.top-shellRect.top;
       else if (rowRect.bottom > shellRect.bottom) industryShell.scrollTop += rowRect.bottom-shellRect.bottom;
