@@ -1309,3 +1309,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   #overview .sector-head .rank-button, #app .sector-head .rank-button { max-width: 4.3em; }
   .dock-items button { font-size:clamp(9px,2.65vw,10px); }
 }
+
+.overview-controls { display:flex; gap:6px 12px; align-items:center; justify-content:space-between; margin-top:6px; }
+.overview-controls label { display:inline-flex; align-items:center; gap:5px; flex:none; min-height:36px; font-size:12px; cursor:pointer; color:#c2d6e4; }
+.overview-controls input { accent-color:#46e0c8; width:16px; height:16px; margin:0; }
+#overview .overview-controls p { margin:0; }
+#overview-hint { margin-top:2px; }
+#overview .industry-detail-row button { min-height:36px; }
+@media (max-width:480px) {
+  #overview .industry-list { max-height:calc(100dvh - 170px); }
+  #overview .sector-head .rank-button { max-width:3.5em; text-wrap:balance; }
+  #overview .sector-head .rank-button[data-direction]:not([data-direction=none])::after { display:inline; }
+  #overview .sector-head .rank-button { min-height:44px; }
+}

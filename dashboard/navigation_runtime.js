@@ -122,7 +122,10 @@
   // A drill-down is explicit. Ordinary Dock visits restore the prior view.
   function inspect(key, detail) {
     const panel = panels.get(key);
-    activate(key);
+    // Preserve the overview as a real Back destination. Simple Dock changes
+    // still replace the active route and do not accumulate history entries.
+    history.pushState(null,"","#"+key);
+    activate(key,false);
     const reveal = () => {
       if (current !== key) return;
       panel.dispatchEvent(new CustomEvent("bf-inspect",{detail}));
@@ -134,7 +137,11 @@
       });
     };
     if (panel.dataset.initialized) reveal();
-    else panel.addEventListener("bf-ready",reveal,{once:true});
+    else {
+      const pending = new AbortController();
+      panel.addEventListener("bf-ready",()=>{pending.abort();reveal();},{once:true,signal:pending.signal});
+      panel.addEventListener("bf-view-hidden",()=>pending.abort(),{once:true,signal:pending.signal});
+    }
   }
   window.BFNavigation = Object.freeze({inspect});
 

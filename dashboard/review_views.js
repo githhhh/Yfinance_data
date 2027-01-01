@@ -150,7 +150,9 @@
         else memory.delete(key);
         const top=shell.scrollTop;
         apply(true);
-        shell.scrollTop=top;
+        // Sorting industries below the fold must reveal the new leaders.
+        // Sorting stocks should leave their industry in place.
+        shell.scrollTop=group===null ? 0 : top;
       }));
     }
     const grid=shell.querySelector(".sector-grid");
@@ -184,8 +186,20 @@
     bindSorting(industryShell,expanded);
     industryShell.querySelectorAll(".industry-group-toggle").forEach(button =>
       button.addEventListener("click",()=>toggleIndustryCard(button,expanded)));
-    industryShell.querySelectorAll(".industry-stock-table tbody tr[data-code]").forEach(row =>
-      row.addEventListener("click",()=>onSelect(row.dataset.code)));
+    industryShell.querySelectorAll(".industry-stock-table tbody tr[data-code]").forEach(row => {
+      row.addEventListener("click",()=>{
+        onSelect(row.dataset.code);
+        const detail = row.nextElementSibling;
+        if (!detail?.matches(".industry-detail-row")) return;
+        const bounds = industryShell.getBoundingClientRect();
+        const height = industryShell.querySelector(".sector-head")?.offsetHeight || 0;
+        const bottom = Math.min(bounds.bottom,window.innerHeight-
+          (parseFloat(getComputedStyle(industryShell).scrollPaddingBottom)||0));
+        const extra = detail.getBoundingClientRect().bottom-bottom;
+        const room = row.getBoundingClientRect().top-bounds.top-height;
+        if (extra>0 && room>0) industryShell.scrollTop+=Math.min(extra,room);
+      });
+    });
     industryShell.addEventListener("keydown", (event) => {
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       const visibleRows = [...industryShell.querySelectorAll(".industry-stock-table tbody tr[data-code]")]

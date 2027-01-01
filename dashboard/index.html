@@ -87,7 +87,10 @@
         <button type="button" data-summary="repair" aria-pressed="false">回撤与修复</button>
       </div>
     </header>
-    <p id="overview-date" role="status">正在读取行业与策略快照…</p>
+    <div class="overview-controls">
+      <p id="overview-date" role="status">正在读取行业与策略快照…</p>
+      <label><input id="overview-focus" type="checkbox" checked>仅看信号股</label>
+    </div>
     <p id="overview-hint"></p>
     <div class="industry-list" data-industry-list></div>
   </section>
