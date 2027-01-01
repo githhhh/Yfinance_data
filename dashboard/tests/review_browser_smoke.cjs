@@ -140,6 +140,52 @@ async function ready() {
     .find(p => fs.existsSync(p));
   const browser = await chromium.launch(executablePath ? { executablePath, headless: true, args: ["--no-sandbox"] } : { channel: "chrome", headless: true });
   try {
+    // Exercise the actual production build before intercepting any requests.
+    // Check every visible Pool link, including stocks outside the initial viewport.
+    {
+      const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+      await page.goto("http://127.0.0.1:8765/");
+      await page.waitForSelector("#overview .industry-group-toggle,#overview .no-results",{timeout:15000});
+      const audit=await page.evaluate(async()=>{
+        const home=document.querySelector("#overview");
+        const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+        const summary=()=>[...home.querySelectorAll("[data-industry]")].filter(b=>
+          /software.*infrastructure|oil.*midstream/i.test(b.dataset.industry))
+          .map(b=>[b.dataset.industry,...[...b.querySelectorAll(".metric")].map(m=>m.textContent)]);
+        const result={date:home.querySelector("#overview-date").innerText,breakout:summary(),checked:0,errors:[]};
+        home.querySelector('[data-summary="repair"]').click();
+        result.repair=summary();
+        home.querySelector('[data-summary="breakout"]').click();
+        const visible=el=>el && el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<=innerHeight;
+        for(const group of home.querySelectorAll("[data-industry]")){
+          group.click();
+          for(const row of group.closest("section").querySelectorAll("tr[data-code]")){
+            row.click();
+            const link=[...row.nextElementSibling.querySelectorAll("button")].find(b=>b.textContent.startsWith("Pool"));
+            if(!link)continue;
+            link.click();
+            await nextPaint();
+            const selected=document.querySelector("#app .review-table tr.selected");
+            const industry=document.querySelector("#app .mobile-detail-row .mobile-detail-industry")?.textContent;
+            const back=document.querySelector("#inspection-bar button");
+            if(selected?.dataset.code!==row.dataset.code || industry!==group.dataset.industry || !visible(back))
+              result.errors.push([row.dataset.code,selected?.dataset.code,industry,group.dataset.industry,visible(back)]);
+            result.checked++;
+            const returned=new Promise((resolve,reject)=>{
+              const timeout=setTimeout(()=>reject(Error("Overview return timed out")),5000);
+              window.addEventListener("hashchange",()=>{clearTimeout(timeout);resolve();},{once:true});
+            });
+            back.click();
+            await returned;
+          }
+          group.click();
+        }
+        return result;
+      });
+      console.log("Industry snapshot audit",JSON.stringify(audit));
+      assert.deepEqual(audit.errors,[]);
+      await page.close();
+    }
     // A saved Pool view may contain the correct ticker but point to a different
     // price. Follow the real overview link, not a synthetic filter click.
     for (const width of [320,390,768,900,1360]) {

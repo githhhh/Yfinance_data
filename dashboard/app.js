@@ -1414,7 +1414,8 @@
   function alignPoolInspection(detail) {
     const rows = rowsForPeriod();
     const visible = filterRows(rows).find(row=>row.code===detail.code);
-    if (visible && displayStatus(visible)===detail.poolStatus) return;
+    if (visible && displayStatus(visible)===detail.poolStatus &&
+        (detail.reference!=="A" || !reviewUsesB(visible))) return;
     // Use the existing status filter to resolve the intended A/B reference.
     // Never synthesize an entry or leave contradictory quick filters active.
     Object.assign(state,defaultPeriodContext(state.period),{scope:"ALL_SIGNALS"});

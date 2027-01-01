@@ -131,6 +131,18 @@ async function main(){
       assert.equal(await table.locator("tr.selected").count(),0);
       await home.locator('[data-summary="breakout"]').click();
       assert.equal(await home.locator(".industry-detail-row").count(),0);
+      await table.locator('tr[data-code="U"]').click();
+      await table.locator(".industry-detail-row button").filter({hasText:"结构"}).click();
+      const structure=page.locator("#structure-view");
+      await structure.locator('th[data-secondary-sort="rs"] button').click();
+      await structure.locator('[data-action="toggle-view"]').click();
+      await structure.locator('[data-industry="Software"]').click();
+      await structure.locator('.sector-head button').first().click();
+      await page.locator("#inspection-bar button").click();
+      await home.waitFor({state:"visible",timeout:6000});
+      assert.equal(await structure.locator('[data-industry="Software"]').getAttribute("aria-expanded"),"false");
+      assert.equal(await structure.locator('.sector-head > div').nth(1).getAttribute("aria-sort"),"descending");
+      assert.equal(await structure.locator('th[data-secondary-sort="rs"]').getAttribute("aria-sort"),"none");
       assert.deepEqual(errors,[]);
       await page.close();
     }

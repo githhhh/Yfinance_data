@@ -50,6 +50,7 @@
         : stock.unconfirmed ? "UNCONFIRMED" : [a,b].includes("EXTENDED") ? "EXTENDED" : a || b;
       if (stock.poolStatus) {
         const source = stock.near ? "WATCH" : a===stock.poolStatus ? "A" : "B";
+        stock.reference=source;
         stock.distance = pool.contextDistance(row,source);
       }
       if (comparison && stock.unconfirmed) {
@@ -97,6 +98,10 @@
       for (const row of structure.rows.filter(r=>r.default_visible)) {
         const stock = get(row.code);
         stock.setup = row.state === "AWAITING_BREAKOUT";
+        if (stock.setup && !stock.poolStatus && Number.isFinite(row.vs_ceiling_pct)) {
+          stock.distance=row.vs_ceiling_pct;
+          stock.note="距参考价按结构上沿计算";
+        }
         stock.structure = stock.setup ? "临近突破" : watch.structureLabels[row.state];
       }
     }
@@ -141,7 +146,7 @@
       const item=document.createElement(target?"button":"span");
       item.textContent=label+" · "+value+(target?" ›":"");
       if (target) item.addEventListener("click",()=>window.BFNavigation.inspect(target,
-        {code,industry:rs.industryForCode(code),mid:model.mid,frame,poolStatus:r.poolStatus,pending:value==="待确认"}));
+        {code,industry:rs.industryForCode(code),reference:r.reference,mid:model.mid,frame,poolStatus:r.poolStatus,pending:value==="待确认"}));
       cell.append(item);
     }
     if (r.origin) cell.append(document.createTextNode(" "+r.origin+" · "));

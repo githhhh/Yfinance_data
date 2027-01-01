@@ -133,7 +133,7 @@
     table.refreshReferenceInfo(panel);
     const info=panel.querySelector("[data-secondary-rs-info]");
     if(daily){
-      info.textContent=available?"RS · "+view.date+(view.missing?" · No data "+view.missing:""):"Daily unavailable";
+      info.textContent=available?"RS 与行业 · "+view.date+(view.missing?" · No data "+view.missing:""):"Daily unavailable";
       info.title="快照日的 RS 评分。低于 85 的个股仍可能保留至本周结束。";
     }
     date.textContent=view?.comparison_date ? view.comparison_date+" → "+view.date : view?.date||weekly.date||"";
