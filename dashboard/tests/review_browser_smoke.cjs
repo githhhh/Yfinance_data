@@ -142,10 +142,10 @@ async function ready() {
   try {
     // A saved Pool view may contain the correct ticker but point to a different
     // price. Follow the real overview link, not a synthetic filter click.
-    for (const width of [390,1360]) {
+    for (const width of [320,390,768,900,1360]) {
       const page=await browser.newPage({viewport:{width,height:840}});
       const snapshot=structuredClone(payload);
-      snapshot.views.midweek.rows=[{...dual,review_membership:"IN",review_data_available:true,
+      snapshot.views.midweek.rows=[{...dual,industry:"Old taxonomy",review_membership:"IN",review_data_available:true,
         ibd_entry_status:"UNCONFIRMED",review_b_price:185,review_b_pct:2,
         review_b_close:188.7,review_b_date:"2026-10-14",review_b_rule:"pivot"}];
       await page.route("**/data/dashboard.json",r=>r.fulfill({json:snapshot}));
@@ -160,7 +160,15 @@ async function ready() {
       await selected.waitFor({timeout:7000});
       assert.equal(await selected.locator(".bp-status-line.is-active .status-text").innerText(),"ACTIONABLE");
       assert.match(await page.locator(width<=760?".mobile-detail-row":".selected-strip").innerText(),/185/);
-      await page.locator("#inspection-bar button").click();
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+      const back=page.locator("#inspection-bar button");
+      const rect=await back.boundingBox();
+      assert.ok(rect && rect.y>=0 && rect.y+rect.height<=840);
+      assert.match(await page.locator("#inspection-bar").innerText(),/Software.*DUAL/);
+      assert.match(await page.locator(width<=760?".mobile-detail-row":".selected-strip").innerText(),/Software/);
+      if(width>=768)assert.ok(await page.locator("#app .status-label").evaluateAll(labels=>labels.length>0 &&
+        labels.every(node=>node.scrollWidth<=node.clientWidth+1)));
+      await back.click();
       const homeRow=page.locator('#overview tr.selected[data-code="DUAL"]');
       await homeRow.waitFor({timeout:6000});
       assert.equal(await homeRow.getAttribute("aria-expanded"),"true");

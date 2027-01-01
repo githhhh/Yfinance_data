@@ -5,6 +5,9 @@
   if (!app) return;
 
   const sortStates = new Map();
+  const inspectionSorts = new Map();
+  app.addEventListener("bf-inspect",()=>inspectionSorts.clear());
+  const activeSorts = () => app.hasAttribute("data-inspecting") ? inspectionSorts : sortStates;
   const STATUS_ORDER = ["NEAR BREAKOUT", "ACTIONABLE", "UNCONFIRMED", "BELOW TRIGGER", "EXTENDED"];
   const QUALITY_ORDER = ["POWERFUL", "STRONG", "CONSTRUCTIVE", "MARGINAL", "WEAK"];
   let qualityTooltip = null;
@@ -24,13 +27,13 @@
   }
 
   function currentSortState() {
-    return sortStates.get(currentContextKey()) || null;
+    return activeSorts().get(currentContextKey()) || null;
   }
 
   function setCurrentSortState(value) {
     const key = currentContextKey();
-    if (value) sortStates.set(key, value);
-    else sortStates.delete(key);
+    if (value) activeSorts().set(key, value);
+    else activeSorts().delete(key);
   }
 
   function mobileReviewLocked(shell) {

@@ -1322,3 +1322,33 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   #overview .sector-head .rank-button[data-direction]:not([data-direction=none])::after { display:inline; }
   #overview .sector-head .rank-button { min-height:44px; }
 }
+
+#overview .sector-grid { --name:29%; }
+#overview .industry-stock-table td small { display:block; color:#a0b5c5; font-size:11px; }
+#overview-date button { margin-left:6px; color:var(--cyan); background:transparent; border:1px solid #365162; border-radius:5px; padding:5px; }
+@media (width <= 760px) {
+  /* Keep rank buttons in the same two rows as their values. */
+  #overview .sector-grid { --tracks:repeat(4,minmax(0,1fr)); }
+  #overview .sector-grid:has(.sector-head > :nth-child(7)) { --tracks:repeat(5,minmax(0,1fr)); }
+  #overview :is(.sector-head,.industry-group-toggle) > :first-child { grid-column:1/-2; }
+  #overview .industry-group-toggle { padding:2px 3px 7px; font-size:12px; }
+  #overview .industry-title { padding:5px 0; font-size:13px; }
+  #overview .metric-prefix { position:static; clip-path:none; }
+  #overview .sector-head .rank-button { min-height:34px; max-width:none; }
+  #overview .industry-stock-table, #overview .industry-stock-table :is(thead,tbody) { display:block; width:100%; }
+  #overview .industry-stock-table tr:not(.industry-detail-row) {
+    display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); align-items:center;
+    border-top:1px solid #233544;
+  }
+  #overview .industry-stock-table tr:not(.industry-detail-row) > :is(td,th) {
+    grid-column:span 3; height:auto; border:0; min-width:0; padding:4px 1px; line-height:1.35;
+  }
+  #overview .industry-stock-table tr:not(.industry-detail-row) > :is(td,th):nth-child(n+5) {
+    grid-column:span 4;
+  }
+  #overview .industry-stock-table tr:not(.industry-detail-row) td:nth-child(n+5)::before {
+    content:attr(data-label) " "; color:#94adbf;
+  }
+  #overview .industry-stock-table .rank-button { min-height:30px; }
+  #overview .industry-detail-row, #overview .industry-detail-row td { display:block; width:100%; height:auto; }
+}

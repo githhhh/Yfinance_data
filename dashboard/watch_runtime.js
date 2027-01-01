@@ -314,10 +314,21 @@ $("app").addEventListener("bf-rs-updated",function(){
   renderStructureIndustry();
  }
 });
+// Industry sort memory is keyed by the expansion set. Keep both private
+// for the duration of a visit, including when switching to Industry.
+function temporaryView(state) {
+ const saved={...state};
+ state.expandedIndustries=new Set(state.expandedIndustries);
+ state.viewScroll={STOCK:0,INDUSTRY:0};
+ return ()=>Object.assign(state,saved);
+}
 exitView.addEventListener("bf-inspect",({detail})=>{
- const prior={period:$("period").value,reason:$("reason").value,eventFilter,selectedCode,
+ const restore=temporaryView(exitViewState);
+ const prior={sorts:{...exitSorts},period:$("period").value,reason:$("reason").value,eventFilter,selectedCode,
   view:exitViewState.view,industry:{...exitIndustrySelected}};
  detail.restoreOnLeave(()=>{
+  restore();
+  Object.assign(exitSorts,prior.sorts);
   $("period").value=prior.period;
   $("reason").value=prior.reason;
   eventFilter=prior.eventFilter;
@@ -336,9 +347,12 @@ exitView.addEventListener("bf-inspect",({detail})=>{
  rerender();
 });
 structureView.addEventListener("bf-inspect",({detail})=>{
- const prior={filter:$("structure-state").value,view:structureViewState.view,
+ const restore=temporaryView(structureViewState);
+ const prior={structureSort,filter:$("structure-state").value,view:structureViewState.view,
   structureSelected,structureIndustrySelected};
  detail.restoreOnLeave(()=>{
+  restore();
+  structureSort=prior.structureSort;
   $("structure-state").value=prior.filter;
   structureViewState.view=prior.view;
   structureSelected=prior.structureSelected;

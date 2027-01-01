@@ -132,3 +132,10 @@
   border:1px solid var(--line); border-radius:6px; background:var(--panel);
   color:var(--cyan); padding:6px 10px; min-height:36px; cursor:pointer;
 }
+
+#inspection-bar:not([hidden]) {
+  position:sticky; top:0; z-index:1000; background:var(--panel);
+  border-bottom:1px solid var(--line); padding-bottom:4px;
+}
+#inspection-bar button { flex:none; min-height:40px; }
+#inspection-bar span { text-align:right; overflow-wrap:anywhere; line-height:1.35; }

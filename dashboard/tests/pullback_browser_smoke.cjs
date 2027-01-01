@@ -55,28 +55,43 @@ async function main(){
       const page=await browser.newPage({viewport:{width,height:820},hasTouch:width<=760,isMobile:width<=760});
       const errors=[];
       page.on("pageerror",e=>errors.push(e.message));
-      const snapshot={default_period:"MIDWEEK",meta:{midweek_available:true,midweek_snapshot_date:"2026-12-10"},
+      const snapshot={default_period:"MIDWEEK",meta:{midweek_available:true,midweek_baseline_available:true,midweek_snapshot_date:"2026-12-10"},
         views:{weekend:{rows:[]},midweek:{rows:[
           {code:"MGNI",signal:true,review_data_available:false,review_b_active:true,review_b_status:"ACTIONABLE",review_b_entry_valid:true},
-          {code:"U",bf_watch_active:true},{code:"PANW",signal:true,ibd_entry_status:"UNCONFIRMED"},
-          {code:"TENB",signal:false},{code:"NEW",signal:true,ibd_entry_status:"UNCONFIRMED"}
+          {code:"U",bf_watch_active:true},{code:"PANW",signal:true,review_b_active:true,review_b_status:"UNCONFIRMED"},
+          {code:"TENB",signal:false},{code:"NEW",signal:true,review_a_active:true,ibd_entry_status:"UNCONFIRMED"}
         ]}},ui:{flow_meta:{},status_meta:{},setup_options:[]}};
       await page.route(rsUrl,r=>r.fulfill({json:reference}));
       await page.route("**/data/dashboard.json",r=>r.fulfill({json:snapshot}));
-      await page.route("**/data/pullback_confirm.json",r=>r.fulfill({json:fixture}));
+      let attempts=0;
+      await page.route("**/data/pullback_confirm.json",r=>r.fulfill(
+        width===390 && ++attempts===1 ? {status:503} : {json:fixture}));
       await page.route("**/data/pool_exit_watch.json",r=>r.fulfill({json:{dates:{},available:false,complete:[],midweek:[],
         structure:{status:"AVAILABLE",meta:{snapshot_date:"2026-12-10"},rows:["U","S1"].map(code=>({code,default_visible:true,state:"AWAITING_BREAKOUT"}))}}}));
       await page.goto(url);
       const home=page.locator("#overview");
       const toggle=home.locator('[data-industry="Software"]');
       await toggle.waitFor({timeout:6000});
-      assert.deepEqual(await toggle.locator(".metric").allTextContents(),["RS 85","1","1","1"]);
+      if(width===390){
+        await home.locator('[data-summary="repair"]').click();
+        assert.match(await home.innerText(),/数据不可用/);
+        assert.doesNotMatch(await home.innerText(),/本期暂无对应信号/);
+        await page.locator("#view-pullback").click();
+        await page.locator('#pullback-view [data-industry="Software"]').waitFor({timeout:6000});
+        await page.locator("#view-industry").click();
+        await toggle.waitFor({timeout:6000});
+        assert.equal(attempts,2);
+        assert.match(await home.innerText(),/部分数据/);
+        await home.locator('[data-summary="breakout"]').click();
+      }
+      assert.deepEqual(await toggle.locator(".metric").allTextContents(),["RS 85","3/4","1","1","1","1"]);
+      assert.equal(await home.locator('[data-industry="Banks"] .metric').nth(4).innerText(),"0");
       await toggle.click();
       const table=home.locator(".industry-group-body:not([hidden]) table");
       const first=()=>table.locator("tr[data-code]").first().getAttribute("data-code");
       assert.equal(await first(),"U");
       assert.equal(await table.locator("tr[data-code]").count(),3);
-      assert.equal(await home.locator('[data-industry="Semiconductors"] .metric').nth(1).innerText(),"1");
+      assert.equal(await home.locator('[data-industry="Semiconductors"] .metric').nth(2).innerText(),"1");
       await home.locator("#overview-focus").uncheck();
       assert.equal(await table.locator("tr[data-code]").count(),4);
       await home.locator("#overview-focus").check();
@@ -85,11 +100,13 @@ async function main(){
       await table.locator('tr[data-code="MGNI"]').click();
       await table.locator("th button").nth(1).click();
       assert.equal(await first(),"MGNI");
-      await home.locator(".sector-head button").nth(4).click();
+      await home.locator(".sector-head button").nth(6).click();
       assert.equal(await home.locator(".industry-group-toggle").first().getAttribute("data-industry"),"Software");
       assert.equal(await first(),"MGNI");
+      await table.locator('tr[data-code="MGNI"]').click();
+      assert.equal(await table.locator('tr[data-code="MGNI"] td').nth(5).textContent(),"已确认");
       await home.locator('[data-summary="repair"]').click();
-      assert.deepEqual(await toggle.locator(".metric").allTextContents(),["RS 85","—","1","—"]);
+      assert.deepEqual(await toggle.locator(".metric").allTextContents(),["RS 85","1/23","—","1","—"]);
       await table.locator('tr[data-code="MGNI"]').click();
       assert.match(await table.locator(".industry-detail-row").innerText(),/已确认/);
       assert.ok(await home.evaluate(el=>[el,...el.querySelectorAll(".industry-list,.sector-grid,.industry-group-toggle,table")].every(n=>n.scrollWidth<=n.clientWidth+1)));
@@ -112,6 +129,8 @@ async function main(){
       assert.equal(await home.locator(".industry-detail-row").count(),0);
       await toggle.click();
       assert.equal(await table.locator("tr.selected").count(),0);
+      await home.locator('[data-summary="breakout"]').click();
+      assert.equal(await home.locator(".industry-detail-row").count(),0);
       assert.deepEqual(errors,[]);
       await page.close();
     }

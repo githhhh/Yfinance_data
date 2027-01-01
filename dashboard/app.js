@@ -781,8 +781,7 @@
   }
 
   function reviewIndustry(row) {
-    if (state?.view === "INDUSTRY") return window.BFIndustryRS?.industryForCode(row.code) || "Unclassified";
-    return row.industry;
+    return window.BFIndustryRS?.industryForCode?.(row.code) || "Unclassified";
   }
 
   function industryStockRows(rows) {
@@ -922,7 +921,7 @@
       ? "N/A"
       : `${currentRs} <small>1M ${num(row.rs_1m_percentile) ?? "N/A"} · 3M ${num(row.rs_3m_percentile) ?? "N/A"} · 6M ${num(row.rs_6m_percentile) ?? "N/A"}</small>`;
     return `<div class="selected-strip" aria-label="Selected overview for ${esc(row.code)}">
-      <div class="selected-cell selected-identity"><div class="selected-key">Selected Overview</div><div class="selected-value selected-code">${esc(row.code)}</div><div class="selected-industry" title="${esc(text(reviewIndustry(row)))}">${esc(text(reviewIndustry(row), "Industry N/A"))}</div><div class="selected-reference">${referenceNote}${asOf}</div>${pathNote}${bNote}</div>
+      <div class="selected-cell selected-identity"><div class="selected-key">Selected Overview</div><div class="selected-value selected-code">${esc(row.code)}</div><div class="selected-industry" title="${esc(row.industry ? "Pool 原始分类 · "+row.industry : reviewIndustry(row))}">${esc(text(reviewIndustry(row), "Industry N/A"))}</div><div class="selected-reference">${referenceNote}${asOf}</div>${pathNote}${bNote}</div>
       <div class="selected-cell selected-eps"><div class="selected-key">EPS YoY</div><div class="selected-value">${fmt(facts.eps_yoy_growth, "pct1")}</div></div>
       <div class="selected-cell selected-base"><div class="selected-key">Base</div><div class="selected-value">${baseValue}</div><div class="selected-hint selected-structure-compact">${baseContext || "Depth · Duration"}</div><div class="selected-structure-mobile">${baseMobileLines || "<div>Depth · Duration</div>"}</div></div>
       <div class="selected-cell selected-high"><div class="selected-key">To 52W High</div><div class="selected-value">${fmt(facts.dist_to_52w_high_pct, "pct1")}</div></div>
@@ -1213,6 +1212,8 @@
     const rows = sortRows(filterRows(rowsForPeriod())).rows;
     views.replaceIndustry(app,industryHtml(rows),state,
       code=>selectIndustryCode(rows,code),()=>state.industrySelected[state.period]);
+    if (state.view==="INDUSTRY") renderIndustrySelection(rows);
+    else if (state.selected[state.period]) renderSelection(rows);
   }
 
   function render() {
@@ -1441,6 +1442,6 @@
     render();
   });
   // Shared, filter-independent facts for the cross-view summary.
-  window.BFPoolFacts = {isNearBreakout,isSignalActive,contextStatus,bool};
+  window.BFPoolFacts = {isNearBreakout,isSignalActive,contextStatus,contextDistance,bool};
   window.BFDashboardData.initializeOnShow([app], boot, showBootError);
 })();

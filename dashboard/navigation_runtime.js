@@ -103,6 +103,8 @@
       // A temporary inspection has its own position. Never replace the
       // saved Dock position with the jump target's scroll offset.
       if (inspection) {
+        inspection.observer.disconnect();
+        delete previous.dataset.inspecting;
         inspection.restore?.();
         inspection=null;
         backBar.hidden=true;
@@ -136,7 +138,19 @@
     if (push) history.pushState({industryTarget:key,detail},"","#"+key);
     activate(key,false);
     const session = inspection = {};
-    backBar.querySelector("span").textContent = "临时查看 · "+detail.code;
+    panel.dataset.inspecting="true";
+    const origin = "来自 "+(detail.industry || "行业纵览")+" · "+detail.code;
+    const label = backBar.querySelector("span");
+    label.title=origin;
+    function updateLabel(){
+      const selected=[...panel.querySelectorAll('tr.selected,tr[aria-selected="true"]')]
+        .find(row=>row.getClientRects().length);
+      const code=selected?.dataset.code || selected?.dataset.structureCode;
+      label.textContent=origin+(code && code!==detail.code?" → "+code:"");
+    }
+    session.observer=new MutationObserver(updateLabel);
+    session.observer.observe(panel,{subtree:true,childList:true,attributes:true,attributeFilter:["aria-selected","class","hidden"]});
+    updateLabel();
     backBar.hidden=false;
     scheduleListFit();
     const reveal = () => {
