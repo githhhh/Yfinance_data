@@ -52,7 +52,7 @@
     if (valid) {
       for (const code of facts.base) get(code).base=true;
       for (const code of facts.current) get(code).current=true;
-    } else if (mid) {
+    } else if (mid && snapshot.meta.midweek_baseline_available && base<date) {
       for (const row of snapshot.views.weekend.rows) get(row.code).base=true;
     }
     for (const row of snapshot.views[mid ? "midweek" : "weekend"].rows) {
@@ -125,7 +125,7 @@
     for (const r of stocks.values()) {
       if (valid && mid) {
         if (Number.isFinite(facts.wtd[r.code])) r.wtd=facts.wtd[r.code];
-        if (!issues.some(i=>i!=="Weekend RS") && !r.base && r.current) r.tag="New";
+        if (!issues.some(i=>i.startsWith("Weekend ") && i!=="Weekend RS") && !r.base && r.current) r.tag="New";
         if (r.base && !r.current) r.tag="Base";
       }
     }
@@ -161,10 +161,11 @@
       const item=document.createElement(target?"button":"span");
       item.textContent=label+" · "+value+(target?" ›":"");
       if (target) item.addEventListener("click",()=>window.BFNavigation.inspect(target,
-        {code,industry:rs.industryForCode(code),reference:r.reference,mid:model.mid,frame,poolStatus:r.poolStatus,pending:value==="Pending"}));
+        {code,industry:rs.cohort.industryForCode(code),reference:r.reference,mid:model.mid,frame,poolStatus:r.poolStatus,pending:value==="Pending"}));
       cell.append(item);
     }
     if (!cell.children.length) cell.textContent=r.tag==="Base"?"Weekend member · No current setup":"Tracked · No current setup";
+    if (model.mid && r.tag==="New") cell.append(document.createTextNode(" · New, excluded from industry WTD"));
     if (model.mid && r.wtd==null) cell.append(document.createTextNode(" · WTD unavailable"));
     if (r.confirmDate) cell.append(document.createTextNode(" Daily confirmed "+r.confirmDate+" "));
     if (r.note) cell.append(document.createTextNode(r.note));
@@ -186,9 +187,9 @@
   function render() {
     if (!model) return;
     const {rows,available,date,mid,base,issues}=model;
-    const groups=views.groupRows(rows,summarize);
+    const groups=views.groupRows(rows,summarize,rs.cohort);
     panel.dataset.mid=String(mid);
-    caption.textContent=(mid?"Midweek · "+stamp(base)+" → ":"Complete · ")+stamp(date);
+    caption.textContent=(mid?"Midweek · "+(snapshot.meta.midweek_baseline_available && base<date?stamp(base)+" → ":""):"Complete · ")+stamp(date);
     const missing=Object.entries({daily:"Daily",weekly:"Weekly",exit:"Exit",structure:"Structure"})
       .filter(([k])=>!available[k]).map(([,label])=>label).concat(issues);
     const notes=[];

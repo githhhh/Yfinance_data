@@ -777,11 +777,12 @@
         )
       )).length;
       return group;
-    });
+    },window.BFIndustryRS?.cohort);
   }
 
   function reviewIndustry(row) {
-    return window.BFIndustryRS?.industryForCode?.(row.code) || "Unclassified";
+    const rs=window.BFIndustryRS;
+    return (rs?.cohort ?? rs)?.industryForCode?.(row.code) || "Unclassified";
   }
 
   function industryStockRows(rows) {

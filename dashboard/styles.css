@@ -1303,9 +1303,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   #app .sector-head .rank-button { max-width: 4.3em; }
   .dock-items button { font-size:clamp(9px,2.65vw,10px); }
 }
-#overview .sector-grid { --name:24%; }
-#overview[data-mid=true] .sector-grid { --name:22%; }
 #overview .sector-head .rank-button { max-width:none; }
+@media (width > 900px) {
+  #overview .sector-grid {
+    --tracks:minmax(0,25%) .65fr .8fr .7fr 1.45fr 1.25fr .78fr .9fr 1fr;
+  }
+  #overview[data-mid=true] .sector-grid {
+    --tracks:minmax(0,21%) .55fr .73fr .66fr 1.44fr 1.12fr .64fr .83fr 1fr .94fr .92fr;
+  }
+  #overview .industry-stock-table tr > :nth-child(3) { width:15%; }
+}
 #overview .industry-stock-table td small { margin-left:4px; color:#a0b5c5; font-size:10px; }
 #overview .industry-detail-row button { min-height:38px; }
 #overview .gain { color:#5bdfb9; }
@@ -1319,7 +1326,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 #overview-help { margin-left:auto; }
 #overview .industry-stock-table tr > :is(th,td) { white-space:normal; overflow-wrap:anywhere; }
 @media (max-width:1120px) {
-  #overview .sector-grid { --name:20%; }
   #overview .sector-head, #overview .industry-group-toggle { font-size:11px; padding:0 3px; }
   #overview .rank-button { font-size:11px; }
 }
@@ -1351,6 +1357,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
     grid-column:span 5; order:-1; font-weight:650;
   }
   #overview[data-mid=false] .industry-stock-table tr:not(.industry-detail-row) > :is(td,th):first-child { grid-column:span 10; }
+  #overview .industry-stock-table tr:not(.industry-detail-row) > :nth-child(3) { grid-column:span 5; }
+  #overview .industry-stock-table tr:not(.industry-detail-row) > :nth-child(7) { grid-column:span 3; }
   #overview .industry-detail-row, #overview .industry-detail-row td { display:block; width:100%; height:auto; }
   #overview .rank-button { min-height:32px; font-size:clamp(10px,2.65vw,12px); letter-spacing:-.2px; }
   #overview .industry-name { font-size:12px; }

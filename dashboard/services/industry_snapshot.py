@@ -102,7 +102,7 @@ def build_industry(root, snapshot, pullback, watch, reference):
                 issues.append("Weekend Daily")
         if k == kind:
             current.update(members)
-    if mid and not pullback["complete"]["available"]:
+    if mid and (not pullback["complete"]["available"] or pullback["complete"]["date"] != start):
         issues.append("Weekend Weekly")
     if mid and watch["dates"].get("complete") != start:
         issues.append("Weekend Exit")
@@ -121,6 +121,10 @@ def build_industry(root, snapshot, pullback, watch, reference):
         LOG.warning("Weekend classification unavailable: %s", exc)
         issues.append("Weekend RS")
     if mid:
-        tape = daily_tape(root, sources[kind]["pool_ref"])
-        result["wtd"] = returns(tape, base | current, date.fromisoformat(start), date.fromisoformat(end))
+        try:
+            tape = daily_tape(root, sources[kind]["pool_ref"])
+            result["wtd"] = returns(tape, base | current, date.fromisoformat(start), date.fromisoformat(end))
+        except Exception as exc:
+            LOG.warning("Industry price tape unavailable: %s", exc)
+            issues.append("WTD")
     return result

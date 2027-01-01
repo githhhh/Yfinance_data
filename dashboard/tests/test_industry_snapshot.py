@@ -35,12 +35,13 @@ def test_complete_then_midweek_preserves_members_and_classification(tmp_path, mi
     with patch.object(industry, "published_pools", return_value=sources), \
          patch.object(industry, "_daily", return_value=("rs", {"IDLE"})), \
          patch.object(industry, "_weekend_structure", return_value=structure), \
-         patch.object(industry, "daily_tape", return_value={}) as tape:
+         patch.object(industry, "daily_tape", side_effect=OSError("missing tape")) as tape:
         result = industry.build_industry(tmp_path, snap, weekly, watch, reference)
     assert result["base"] == ["IDLE", "OLD", "S", "W", "X"]
     assert result["industries"]["OLD"] == "Software"
     assert ("NEW" in result["current"]) is mid
     if mid:
         tape.assert_called_once_with(tmp_path, "ref")
+        assert result["wtd"] == {} and result["issues"] == ["WTD"]
     else:
         tape.assert_not_called()

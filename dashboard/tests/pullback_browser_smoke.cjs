@@ -51,7 +51,7 @@ async function main(){
   try{
     // Start from an unqualified URL, group frozen facts by reference industry,
     // and verify that a later visit to Pullback still initializes from cache.
-    for (const width of [320,390,768,1360]) {
+    for (const width of [320,390,768,1024,1360]) {
       const page=await browser.newPage({viewport:{width,height:820},hasTouch:width<=760,isMobile:width<=760});
       const errors=[];
       page.on("pageerror",e=>errors.push(e.message));
@@ -93,6 +93,15 @@ async function main(){
       await home.locator("#overview-help").click();
       assert.deepEqual(await toggle.locator(".metric").allTextContents(),["RS 85","26","1","1","1","—","1","—","0.00%","1/3*"]);
       await toggle.click();
+      const aligned=await home.evaluate(el=>{
+        const boxes=selector=>[...el.querySelectorAll(selector)].map(n=>n.getBoundingClientRect());
+        const aligned=(a,b)=>a.length===b.length && a.every((rect,i)=>
+          rect.width>0 && Math.abs(rect.left-b[i].left)<2 && Math.abs(rect.right-b[i].right)<2);
+        return aligned(boxes(".sector-head > div"),boxes('.industry-group-toggle[aria-expanded="true"] > span')) &&
+          aligned(boxes(".industry-group-body:not([hidden]) th"),
+            boxes(".industry-group-body:not([hidden]) tbody tr:first-child > td"));
+      });
+      assert.ok(aligned,"Industry column alignment at "+width);
       const table=home.locator(".industry-group-body:not([hidden]) table");
       const first=()=>table.locator("tr[data-code]").first().getAttribute("data-code");
       assert.equal(await first(),"U");
@@ -101,6 +110,8 @@ async function main(){
       assert.match(await table.locator('tr[data-code="TENB"]').innerText(),/New/);
       await table.locator("th button").last().click();
       assert.equal(await first(),"TENB");
+      await headers.last().click();
+      assert.equal(await home.locator(".industry-group-toggle").first().getAttribute("data-industry"),"Software");
       await headers.nth(5).click();
       assert.equal(await home.locator(".industry-group-toggle").first().getAttribute("data-industry"),"Software");
       assert.equal(await first(),"TENB");
@@ -132,6 +143,16 @@ async function main(){
       assert.equal(await structure.locator('[data-industry="Software"]').getAttribute("aria-expanded"),"false");
       assert.equal(await structure.locator('.sector-head > div').nth(1).getAttribute("aria-sort"),"descending");
       assert.equal(await structure.locator('th[data-secondary-sort="rs"]').getAttribute("aria-sort"),"none");
+      snapshot.default_period="WEEKEND";
+      snapshot.views.weekend.rows=[{code:"U",signal:false}];
+      snapshot.industry={start:"2026-12-04",end:"2026-12-04",base:["U"],current:["U"],
+        industries:{U:"Frozen Software"},issues:[],wtd:{}};
+      await page.reload();
+      await home.locator('[data-industry="Frozen Software"]').click({timeout:6000});
+      assert.equal(await headers.count(),9);
+      assert.equal(await home.locator(".industry-group-body:not([hidden]) th").count(),8);
+      assert.doesNotMatch(await home.innerText(),/Midweek|WTD/);
+      assert.match(await home.innerText(),/Complete.*Dec 4, 2026/);
       assert.deepEqual(errors,[]);
       await page.close();
     }
