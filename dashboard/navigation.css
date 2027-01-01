@@ -58,10 +58,10 @@
     bottom: calc(var(--dock-gap) + env(safe-area-inset-bottom, 0px));
     left: 50%;
     transform: translateX(-50%);
-    width: min(320px, calc(100% - 24px));
+    width: min(410px, calc(100% - 12px));
   }
   .dock-items { height: var(--dock-height); border-radius: 26px; }
-  .dock-items button { flex: 1; min-height: 42px; border-radius: 22px; }
+  .dock-items button { padding-inline: 0; flex: 1; min-height: 42px; border-radius: 22px; }
   .app-shell, .watch-layout { padding-bottom: var(--dock-clearance); }
   .watch-layout { padding-top: max(12px, env(safe-area-inset-top, 0px)); }
   /* Scrollable clearance, not a reserved dock row or reduced list viewport. */

@@ -41,6 +41,7 @@ STATIC_ASSETS = (
     "app.js",
     "dashboard_data.js",
     "navigation_runtime.js",
+    "industry_overview.js",
     "navigation.css",
     "review_views.js",
     "secondary_table.js",

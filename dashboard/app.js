@@ -813,9 +813,12 @@
       return main + detail;
     };
     return views.industryHtml({
-      groups, expanded:state.expandedIndustries, columns:["CODE","RS","STATUS","VS REF"],
-      rowHtml:codeRow, metricsHtml:group => views.countHtml(group)
-        + `<span class="industry-group-pulse">${group.actionable} Actionable · ${group.changed} ${changedLabel}</span>`,
+      groups, expanded:state.expandedIndustries, columns:["股票","相对强度","突破状态","距参考价"],
+      rowHtml:codeRow, scope:"pool",
+      summary:g=>g.actionable+" Actionable · "+g.changed+" "+changedLabel,
+      values:r=>[r.code,views.stockRS(r.code),displayStatus(r),num(reviewDistance(r))],
+      metrics:[["股票数",g=>g.rows.length],["临近突破",g=>g.rows.filter(isNearBreakout).length],
+        ["可操作",g=>g.actionable], [changedLabel==="Changed"?"有变化":"较周末变化",g=>g.changed]],
       ...views.referencePresentation(rows.length>0),
     });
   }
@@ -1401,5 +1404,7 @@
     if (industryRefreshPending) refreshIndustryReference();
     syncSelectionLayout();
   });
+  // Shared, filter-independent facts for the cross-view summary.
+  window.BFPoolFacts = {isNearBreakout,isSignalActive,contextStatus,bool};
   window.BFDashboardData.initializeOnShow([app], boot, showBootError);
 })();

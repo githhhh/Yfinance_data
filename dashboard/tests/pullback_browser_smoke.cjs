@@ -49,6 +49,45 @@ async function main(){
   const executablePath=process.env.CHROMIUM_EXECUTABLE||["/usr/bin/google-chrome","/usr/bin/chromium","/usr/bin/chromium-browser"].find(fs.existsSync);
   const browser=await chromium.launch(executablePath?{executablePath,headless:true,args:["--no-sandbox"]}:{channel:"chrome",headless:true});
   try{
+    // Start from an unqualified URL, group frozen facts by reference industry,
+    // and verify that a later visit to Pullback still initializes from cache.
+    for (const width of [320,390,768,1360]) {
+      const page=await browser.newPage({viewport:{width,height:820},hasTouch:width<=760,isMobile:width<=760});
+      const errors=[];
+      page.on("pageerror",e=>errors.push(e.message));
+      const snapshot={default_period:"MIDWEEK",meta:{midweek_available:true,midweek_snapshot_date:"2026-12-10"},
+        views:{weekend:{rows:[]},midweek:{rows:[
+          {code:"MGNI",signal:true,ibd_entry_status:"ACTIONABLE"},{code:"U",bf_watch_active:true}
+        ]}},ui:{flow_meta:{},status_meta:{},setup_options:[]}};
+      await page.route(rsUrl,r=>r.fulfill({json:reference}));
+      await page.route("**/data/dashboard.json",r=>r.fulfill({json:snapshot}));
+      await page.route("**/data/pullback_confirm.json",r=>r.fulfill({json:fixture}));
+      await page.route("**/data/pool_exit_watch.json",r=>r.fulfill({json:{dates:{},available:false,complete:[],midweek:[]}}));
+      await page.goto(url);
+      const home=page.locator("#overview");
+      const toggle=home.locator('[data-industry="Software"]');
+      await toggle.waitFor({timeout:6000});
+      assert.deepEqual(await toggle.locator(".metric").allTextContents(),["RS 85","23","1","1"]);
+      await toggle.click();
+      const table=home.locator(".industry-group-body:not([hidden]) table");
+      const first=()=>table.locator("tr[data-code]").first().getAttribute("data-code");
+      assert.equal(await first(),"U");
+      await table.locator("th button").nth(1).click();
+      assert.equal(await first(),"W0");
+      await home.locator(".sector-head button").nth(2).click();
+      assert.equal(await home.locator(".industry-group-toggle").first().getAttribute("data-industry"),"Software");
+      assert.equal(await first(),"W0");
+      await home.locator('[data-summary="repair"]').click();
+      assert.deepEqual(await toggle.locator(".metric").allTextContents(),["RS 85","—","1","—"]);
+      await table.locator('tr[data-code="MGNI"]').click();
+      assert.match(await table.locator(".industry-detail-row").innerText(),/已确认/);
+      assert.ok(await home.evaluate(el=>[el,...el.querySelectorAll(".industry-list,.sector-grid,.industry-group-toggle,table")].every(n=>n.scrollWidth<=n.clientWidth+1)));
+      await page.goto(url+"#pullback");
+      await page.locator("#pullback-view .industry-group-toggle").first().waitFor({timeout:6000});
+      assert.deepEqual(errors,[]);
+      await page.close();
+    }
+
     // The previous flex-wrap moved Help to a different line as counts changed.
     const mobile=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true});
     await mobile.route(rsUrl,route=>route.fulfill({json:reference}));
@@ -106,18 +145,18 @@ async function main(){
       // No external response yet: the original snapshot industries and facts
       // must already be available, including in the Stock view.
       const snapshotSoftware=group("Packaged Software");
-      await snapshotSoftware.locator("button").waitFor();
+      await snapshotSoftware.locator(".industry-group-toggle").waitFor();
       assert.deepEqual(await groupOrder(),["Major Banks","Medical Equipment","Packaged Software"]);
       assert.deepEqual(await snapshotSoftware.locator(".pullback-metric").allTextContents(),["Pending 23","Confirm 2 → 1"]);
       assert.ok((await panel.locator("[data-secondary-rs-info]").textContent()).includes("Snapshot industries"));
-      await snapshotSoftware.locator("button").click();
+      await snapshotSoftware.locator(".industry-group-toggle").click();
       assert.deepEqual(await codes(snapshotSoftware),["MGNI","U"]);
       assert.equal(await snapshotSoftware.locator(".industry-group-rs").textContent(),"RS N/A");
       await panel.locator('[data-action="toggle-view"]').click();
       assert.equal(await panel.locator('[data-view-stock] tr[data-code="MGNI"] td:last-child').textContent(),"Packaged Software");
       await panel.locator('[data-action="toggle-view"]').click();
       releaseRS();
-      await software.locator("button").waitFor();
+      await software.locator(".industry-group-toggle").waitFor();
       assert.ok(!(await panel.locator("[data-secondary-rs-info]").textContent()).includes("Snapshot industries"));
       assert.equal(poolRequests,0);
       assert.deepEqual(await groupOrder(),["Banks","Software","Medical Specialties"]);
@@ -127,12 +166,12 @@ async function main(){
       assert.equal(await panel.locator("[data-pullback-date]").textContent(),"2026-12-09 → 2026-12-10 · Pending baseline 2026-12-04");
       await allPending.click();
       assert.deepEqual(await groupOrder(),["Semiconductors","Banks","Software","Medical Specialties"]);
-      await waitingGroup.locator("button").click();
+      await waitingGroup.locator(".industry-group-toggle").click();
       assert.deepEqual(await codes(waitingGroup),["S1","S2","S3"]);
       await panel.locator("[data-status=confirm]").click();
-      await software.locator("button").click();
+      await software.locator(".industry-group-toggle").click();
       assert.deepEqual(await codes(software),["U","MGNI"]);
-      assert.equal(await software.locator("th button").count(),0);
+      assert.ok(await software.locator("th button").count() >= 3);
       await software.locator('tr[data-code="MGNI"]').click();
       if (width === 1360) await assertDesktopListHeight(page,"#pullback-view [data-industry-list]");
       if (width === 390) assert(await panel.locator("[data-industry-list]").evaluate(el =>
@@ -163,7 +202,7 @@ async function main(){
       assert.deepEqual(await codes(stock),["U","MGNI","NEW","OLD","TEST"]);
       await toggle.click();
       assert.equal(await panel.locator("[data-pullback-reset]").count(),0);
-      assert.equal(await software.locator("button").getAttribute("aria-expanded"),"true");
+      assert.equal(await software.locator(".industry-group-toggle").getAttribute("aria-expanded"),"true");
       assert.equal(await software.locator('tr[data-code="MGNI"]').getAttribute("aria-selected"),"true");
       await toggle.click();
       assert.deepEqual(await codes(stock),["U","MGNI","NEW","OLD","TEST"]);
@@ -175,17 +214,17 @@ async function main(){
       }
       assert.equal(rsRequests,1);
       assert.equal(await allPending.getAttribute("aria-pressed"),"false");
-      assert.equal(await software.locator("button").getAttribute("aria-expanded"),"true");
+      assert.equal(await software.locator(".industry-group-toggle").getAttribute("aria-expanded"),"true");
 
       assert.equal(await waitingGroup.count(),0);
       await period.selectOption("complete");
       assert.equal(await software.locator(".pullback-metric").last().textContent(),"Confirm 1 → 2");
       await panel.locator("[data-status=confirm]").click();
-      await software.locator("button").click();
+      await software.locator(".industry-group-toggle").click();
       assert.deepEqual(await codes(software),["PANW","TENB","FROG"]);
       assert.equal(await software.locator('tr[data-code="FROG"] td:nth-child(2)').textContent(),"N/A");
       await period.selectOption("midweek");
-      assert.equal(await software.locator("button").getAttribute("aria-expanded"),"true");
+      assert.equal(await software.locator(".industry-group-toggle").getAttribute("aria-expanded"),"true");
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
       assert.deepEqual(errors,[]);
       await page.close();

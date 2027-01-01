@@ -79,6 +79,18 @@
   </style>
 </head>
 <body>
+  <section id="overview" class="watch-layout" data-dashboard-view="industry" hidden>
+    <header class="overview-heading">
+      <h1>Industry <span>行业纵览</span></h1>
+      <div class="overview-tabs" role="group" aria-label="行业指标">
+        <button type="button" data-summary="breakout" aria-pressed="true">突破机会</button>
+        <button type="button" data-summary="repair" aria-pressed="false">回撤与修复</button>
+      </div>
+    </header>
+    <p id="overview-date" role="status">正在读取行业与策略快照…</p>
+    <p id="overview-hint"></p>
+    <div class="industry-list" data-industry-list></div>
+  </section>
   <main id="app" class="app-shell" data-dashboard-view="pool" hidden aria-live="polite">
     <section class="boot-card">
       <div class="boot-mark"></div>
@@ -153,7 +165,10 @@
   <nav class="dashboard-dock" aria-label="Dashboard views">
     <button type="button" class="dock-handle" aria-label="Show navigation" aria-expanded="false" aria-controls="dock-items"><span></span></button>
     <div id="dock-items" class="dock-items">
-      <button type="button" id="view-pool" data-dock-view="pool" aria-pressed="true">
+      <button type="button" id="view-industry" data-dock-view="industry" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M5 16V9h3v7zm6 0V4h3v12zm6 0v-5h3v5z"/></svg><span>Industry</span>
+      </button>
+      <button type="button" id="view-pool" data-dock-view="pool" aria-pressed="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Pool</span>
       </button>
       <button type="button" id="view-pullback" data-dock-view="pullback" aria-pressed="false">
@@ -178,5 +193,6 @@
   <script src="./rs_runtime.js" defer></script>
   <script src="./table_enhancements.js" defer></script>
   <script src="./interaction_runtime.js" defer></script>
+  <script src="./industry_overview.js" defer></script>
 </body>
 </html>

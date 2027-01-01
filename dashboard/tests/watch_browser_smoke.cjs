@@ -206,7 +206,7 @@ const waitForServer = async () => {
       await exitGroups.first().click();
       const exitIndustryRows=page.locator('#exit-view .industry-group-body:not([hidden]) tr[data-code]');
       assert.deepEqual(await exitIndustryRows.evaluateAll(nodes=>nodes.map(n=>n.dataset.code)),["ENDED","CONFIRM","DUAL","NOOBS"]);
-      assert.equal(await page.locator("#exit-view .industry-stock-table th button").count(),0);
+      assert.ok(await page.locator("#exit-view .industry-stock-table th button").count() >= 4);
       await exitIndustryRows.first().click();
       assert.equal(await exitIndustryRows.first().getAttribute("aria-selected"),"true");
       if (width === 1680) await assertDesktopListHeight(page,"#exit-view [data-industry-list]");

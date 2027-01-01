@@ -44,8 +44,7 @@
     if (group.previous_count !== null && (period.value === "complete" || group.previous_count !== group.count))
       confirm=group.previous_count+" → "+group.count;
     else if (group.added && group.removed) confirm+=" · +"+group.added+" −"+group.removed;
-    return '<span class="industry-group-count pullback-metric">Pending <strong>'+group.pending_count
-      +'</strong></span><span class="industry-group-count pullback-metric">Confirm <strong>'+esc(confirm)+'</strong></span>';
+    return '<span class="pullback-metric"><span class="metric-prefix">Confirm </span>'+esc(confirm)+'</span>';
   }
   function selectedStock(code) {
     active().stock=code;
@@ -197,7 +196,12 @@
     if(!groups.some(g=>g.rows.some(r=>r.code===prefs.industry)))prefs.industry=null;
     const inline=columns.filter(([k])=>k!=="industry");
     views.replaceIndustry(panel,views.industryHtml({groups,expanded:state.expandedIndustries,
-      columns:inline.map(([,label])=>label),metricsHtml:metrics,emptyText:empty,rating,
+      columns:inline.map(([k])=>({code:"股票",rs:"相对强度",line:"强度线距年高",gain:"前涨幅",depth:"回撤",dry:"缩量",to_trigger:"距确认",confirm_date:"确认日",change:"变化"})[k]),
+      scope:key(),emptyText:empty,rating,
+      values:r=>inline.map(([k])=>k==="rs"?rating(r.code):k==="line"?line(r.code)?.distance:
+        daily&&k!=="code"?facts(r.code)?.[k]:cell(r,k)),
+      metrics:[["待确认",g=>g.pending_count,v=>'<span class="pullback-metric"><span class="metric-prefix">Pending </span>'+v+'</span>'],
+        ["已确认",g=>g.count,(_,g)=>metrics(g)]],
       label:"Pullback industries",rowHtml:row=>rowHtml(row,inline)
     }),state,code=>selectedIndustry(active().industry===code?null:code),()=>active().industry);
     selectedIndustry(prefs.industry);

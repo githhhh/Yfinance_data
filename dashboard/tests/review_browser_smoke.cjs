@@ -168,7 +168,7 @@ async function ready() {
           structure:{status:"EMPTY", rows:[], meta:{}}
         }});
       });
-      await page.goto("http://127.0.0.1:8765/", { waitUntil: "domcontentloaded" });
+      await page.goto("http://127.0.0.1:8765/#pool", { waitUntil: "domcontentloaded" });
       await page.locator(".review-section").waitFor();
       await page.waitForFunction(() => window.BFIndustryRS.status() === "ready");
       assert.equal(poolRequests, 1, "All Pool consumers must share one request");
@@ -325,18 +325,15 @@ async function ready() {
         const bounds = selector => button.querySelector(selector).getBoundingClientRect();
         const arrow = bounds(".industry-chevron");
         const name = bounds(".industry-name");
-        const chipRow = button.querySelector(".industry-top3");
         return {
           centerDelta: Math.abs((arrow.top + arrow.height / 2) - (name.top + name.height / 2)),
-          chipIndentDelta: Math.abs(chipRow.getBoundingClientRect().left + parseFloat(getComputedStyle(chipRow).paddingLeft) - name.left),
           arrowOffset: arrow.top - button.getBoundingClientRect().top,
         };
       });
       const closedAlignment = await alignment();
       assert(closedAlignment.centerDelta <= 1.5,
         `Collapsed Industry arrow/name must share a center line at ${viewport.width}px (delta=${closedAlignment.centerDelta})`);
-      assert(closedAlignment.chipIndentDelta <= 1.5,
-        `Collapsed Industry chips must align with name at ${viewport.width}px (delta=${closedAlignment.chipIndentDelta})`);
+      assert.equal(await toggle.locator(".industry-top3").count(),0);
       await toggle.click();
       assert.equal(await toggle.getAttribute("aria-expanded"), "true");
       const openAlignment = await alignment();
@@ -344,9 +341,8 @@ async function ready() {
         `Expanded Industry arrow/name must share a center line at ${viewport.width}px (delta=${openAlignment.centerDelta})`);
       assert(Math.abs(openAlignment.arrowOffset - closedAlignment.arrowOffset) <= 1,
         `Industry title must not jump when expanding at ${viewport.width}px`);
-      const industryPulse = page.locator("#app .industry-group-pulse").first();
-      assert((await industryPulse.innerText()).includes("Actionable"), "Industry shows verified actionable concentration");
-      assert((await industryPulse.innerText()).includes("Changed"), "Industry shows active review concentration");
+      assert.match(await toggle.getAttribute("title"),/Actionable · \d+ Changed/);
+      assert.equal(await page.locator("#app .sector-head button").count(),6);
       assert(await page.locator('#app .industry-stock-table tbody tr[data-code]').count() >= 2);
       // At <=760px all inactive BP status lines are CSS-hidden. The Industry
       // row must tag exactly one active source, otherwise dual-BP status
@@ -402,7 +398,7 @@ async function ready() {
       assert.equal(await page.locator("#app .industry-stock-table tbody tr.selected").getAttribute("data-code"), originalCode,
         "ArrowDown at the last visible ticker cannot deselect the row");
       await page.locator('[data-action="quick"][data-field="change"][data-value="ENTERED_BUY_ZONE"]').click();
-      assert((await page.locator("#app .industry-group-pulse").first().innerText()).includes("1 Vs Weekend"),
+      assert((await page.locator("#app .industry-group-toggle").first().getAttribute("title")).includes("1 Vs Weekend"),
         "What Changed industry concentration must match the cumulative Weekend quick group");
       const quickA = page.locator('#app .industry-stock-table tbody tr[data-code="AWEEK"] td').first();
       assert((await quickA.count()) === 1);
@@ -505,7 +501,7 @@ async function ready() {
         assert(dims.height<=53 && dims.bottom>=0 && dims.bottom<=20, JSON.stringify(dims));
         assert(dims.padding>=dims.height+dims.bottom && dims.scrollWidth<=dims.width+1, JSON.stringify(dims));
       };
-      await page.goto("http://127.0.0.1:8765/");
+      await page.goto("http://127.0.0.1:8765/#pool");
       await page.locator(".error-card").waitFor();
       assert.equal(rsRequests,0,"No RS request on failed Pool prerequisite");
       await assertDock();
@@ -678,7 +674,7 @@ async function ready() {
       rsRequests++; await rsGate;
       return route.fulfill({json: softwareSnapshot(longPayload.views.midweek.rows, () => [95,90,85,80], 95)});
     });
-    await page.goto("http://127.0.0.1:8765/");
+    await page.goto("http://127.0.0.1:8765/#pool");
     await page.locator(".review-section").waitFor();
     const scrollToEnd = async selector => {
       await page.locator(selector).evaluate(el=>{el.scrollTop=el.scrollHeight;});

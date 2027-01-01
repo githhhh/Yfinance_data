@@ -160,7 +160,10 @@ function updateStructureIndustrySelection(){
 function renderStructureIndustry(){
  const groups=views.groupRows(structureRows);
  const html=views.industryHtml({groups,expanded:structureViewState.expandedIndustries,
-  columns:["CODE","RS","STATE / EVENT","VS"],
+  columns:["股票","相对强度","结构状态","距上沿"],
+  values:r=>[r.code,views.stockRS(r.code),structureLabels[r.state],num(r.vs_ceiling_pct)],
+  metrics:[["股票数",g=>g.rows.length],["临近突破",g=>g.rows.filter(r=>r.state==="AWAITING_BREAKOUT"&&r.default_visible).length],
+    ["等待入池",g=>g.rows.filter(r=>r.state==="AWAITING_POOL_ENTRY").length]],
   rowHtml:r=>'<tr data-code="'+esc(r.code)+'"><td class="industry-code">'+esc(r.code)+'</td><td>'+esc(views.rsText(views.stockRS(r.code)))+'</td><td title="'+esc(structureLabels[r.state])+'">'+esc(structureLabels[r.state])+(r.gap_weeks?' *':'')+'</td><td>'+esc(pct(r.vs_ceiling_pct))+'</td></tr>',
   ...views.referencePresentation(structureRows.length>0),label:"Structure industries"});
  views.replaceIndustry(structureView,html,structureViewState,code=>{
@@ -256,8 +259,10 @@ function renderExitIndustry(){
  const groups=views.groupRows(currentRows);
  const w=week(data.dates[$("period").value]);
  const html=views.industryHtml({groups,expanded:exitViewState.expandedIndustries,
-  columns:["CODE","RS","OBSERVATION","VS OLD"],
-  metricsHtml:g=>'<span class="industry-group-count">'+g.rows.length+(g.rows.length===1?" cycle":" cycles")+'</span>',
+  columns:["股票","相对强度","观察状态","距旧上沿"],
+  values:r=>[r.code,views.stockRS(r.code),pathLabel(r,w),num(r.vs_original_pct)],
+  metrics:[["观察周期",g=>g.rows.length],["回撤确认",g=>g.rows.filter(r=>focusEvent(r,"PENDING_CONFIRMED",w)).length],
+    ["收复上沿",g=>g.rows.filter(r=>focusEvent(r,"CEILING_RECLAIMED",w)).length]],
   rowHtml:r=>'<tr data-code="'+esc(r.code)+'"><td class="industry-code">'+esc(r.code)+'</td><td>'+esc(views.rsText(views.stockRS(r.code)))+'</td><td title="'+esc(pathLabel(r,w))+'">'+esc(pathLabel(r,w))+'</td><td>'+esc(pct(r.vs_original_pct))+'</td></tr>',
   ...views.referencePresentation(currentRows.length>0),label:"Exit Watch industries"});
  views.replaceIndustry(exitView,html,exitViewState,code=>{
@@ -309,6 +314,7 @@ $("app").addEventListener("bf-rs-updated",function(){
   renderStructureIndustry();
  }
 });
+window.BFWatchFacts={week,focusEvent,pathLabel,structureLabels};
 // Both Watch views consume the same payload. Their controls and selection
 // remain mounted; navigation never invokes either renderer.
 window.BFDashboardData.initializeOnShow([exitView,structureView], async function(){

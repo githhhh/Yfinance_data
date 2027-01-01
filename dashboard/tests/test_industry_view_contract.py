@@ -197,13 +197,12 @@ def test_view_switch_and_industry_accordion_do_not_rebuild_dashboard() -> None:
     assert "window.scrollTo" not in switch + toggle
     assert "stock.hidden = state.view !== \"STOCK\"" in switch
     assert "industry.hidden = state.view !== \"INDUSTRY\"" in switch
-    assert "preview.hidden = expanded;" in toggle
+    assert "industry-top3" not in VIEWS
     assert "detail.hidden = !expanded;" in toggle
-    assert "industry-group-metrics" in VIEWS
+    assert "sector-head" in VIEWS
     assert 'Results</div>' in APP
     assert 'results · Sorted by' not in APP
     assert '.industry-group-body[hidden]' in CSS
-    assert '.industry-top3[hidden]' in CSS
 
 
 def test_rs_interaction_budget_and_vs_reference_centering() -> None:
@@ -227,25 +226,16 @@ def test_stock_only_reset_keeps_toolbar_controls_in_place() -> None:
     assert "syncDefaultSortButton(shell)" in TABLE
 
 
-def test_industry_chevron_stays_on_title_row_and_count_is_grammatical() -> None:
-    assert 'class="industry-chevron" viewBox="0 0 24 24" width="18" height="18"' in VIEWS
-    assert 'stroke-linecap="round" stroke-linejoin="round"' in VIEWS
-    assert "group.rows.length===1?\"stock\":\"stocks\"" in VIEWS
-    assert ".industry-group-toggle {" in CSS
-    assert 'class="industry-group-line"><span class="industry-title"><svg class="industry-chevron"' in VIEWS
-    assert '${esc(group.name)}</span></span><span class="industry-group-metrics">' in VIEWS
-    assert "display: block; width: 100%; min-width: 0;" in CSS
-    assert ".industry-title { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }" in CSS
-    assert ".industry-top3 { display: flex; gap: 6px; flex-wrap: wrap; padding-left: 30px; }" in CSS
-    assert ".industry-title { gap: 9px; }" in CSS
-    assert ".industry-top3 { padding-left: 27px; }" in CSS
-    assert "flex: 0 0 18px; width: 18px; height: 18px;" in CSS
-    assert "transform-origin: 50% 50%;" in CSS
+def test_industry_sort_and_disclosure_are_independent() -> None:
+    assert "const sortMemory = new WeakMap()" in VIEWS
+    assert 'data-rank=' in VIEWS
+    assert "aria-sort" in VIEWS
+    assert "grid-template-columns: var(--tracks)" in CSS
     assert '.industry-group-toggle[aria-expanded="true"] .industry-chevron { transform: rotate(90deg); }' in CSS
 
 
 def test_industry_rs_is_neutral_and_mobile_status_header_and_value_share_center() -> None:
-    assert ".industry-group-rs strong { color: #B8D5E2;" in CSS
+    assert ".metric .industry-group-rs" in CSS
     assert 'grid-template-columns: 16% 28% 10% 26% 20%;' in CSS
     assert 'th[data-field="ibd_entry_status"] .table-header-control' in CSS
     assert 'th[data-field="ibd_entry_status"] .table-sort-button' in CSS

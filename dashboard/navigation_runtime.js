@@ -14,7 +14,7 @@
 
   function route() {
     const key = location.hash.slice(1);
-    return panels.has(key) ? key : "pool";
+    return panels.has(key) ? key : "industry";
   }
 
   function scrollContainers(panel) {
@@ -109,7 +109,7 @@
     next.hidden = false;
     document.title = next.querySelector("h1")?.textContent || "Breakout Pool";
     buttons.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.dockView === key)));
-    if (updateUrl) history.replaceState(null, "", key === "pool" ? location.pathname + location.search : "#" + key);
+    if (updateUrl) history.replaceState(null, "", key === "industry" ? location.pathname + location.search : "#" + key);
     next.dispatchEvent(new Event("bf-view-shown"));
     observeListLayout(next);
     const saved = positions.get(key);
