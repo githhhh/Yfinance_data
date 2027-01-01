@@ -119,6 +119,25 @@
     window.scrollTo(0, saved?.windowY ?? 0);
   }
 
+  // A drill-down is explicit. Ordinary Dock visits restore the prior view.
+  function inspect(key, detail) {
+    const panel = panels.get(key);
+    activate(key);
+    const reveal = () => {
+      if (current !== key) return;
+      panel.dispatchEvent(new CustomEvent("bf-inspect",{detail}));
+      requestAnimationFrame(()=>{
+        if (current !== key) return;
+        const target = [...panel.querySelectorAll("tr[data-code],tr[data-structure-code]")]
+          .find(row=>row.getClientRects().length && (row.dataset.code ?? row.dataset.structureCode)===detail.code);
+        target?.scrollIntoView({block:"center"});
+      });
+    };
+    if (panel.dataset.initialized) reveal();
+    else panel.addEventListener("bf-ready",reveal,{once:true});
+  }
+  window.BFNavigation = Object.freeze({inspect});
+
   function setOpen(open) {
     clearTimeout(hideTimer);
     dock.classList.toggle("is-open", open);

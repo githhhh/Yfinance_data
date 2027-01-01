@@ -314,7 +314,23 @@ $("app").addEventListener("bf-rs-updated",function(){
   renderStructureIndustry();
  }
 });
-window.BFWatchFacts={week,focusEvent,pathLabel,structureLabels};
+exitView.addEventListener("bf-inspect",({detail})=>{
+ $("period").value=detail.mid?"midweek":"complete";
+ $("reason").value="ALL";
+ eventFilter=null;
+ exitViewState.view="STOCK";
+ views.applyView(exitView,exitViewState);
+ selectedCode=detail.code;
+ rerender();
+});
+structureView.addEventListener("bf-inspect",({detail})=>{
+ $("structure-state").value="DEFAULT";
+ structureViewState.view="STOCK";
+ views.applyView(structureView,structureViewState);
+ structureSelected=detail.code;
+ renderStructure();
+});
+window.BFWatchFacts={week,focusEvent,structureLabels};
 // Both Watch views consume the same payload. Their controls and selection
 // remain mounted; navigation never invokes either renderer.
 window.BFDashboardData.initializeOnShow([exitView,structureView], async function(){

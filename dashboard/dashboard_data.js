@@ -39,6 +39,8 @@
       try {
         await initialize();
         status = "ready";
+        for (const panel of panels) panel.dataset.initialized = "true";
+        for (const panel of panels) panel.dispatchEvent(new Event("bf-ready"));
       } catch (error) {
         status = "error";
         onError(error);

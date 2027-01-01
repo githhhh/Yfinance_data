@@ -103,8 +103,8 @@ if (mode === "parse") {
   const window = {}; require("node:vm").runInNewContext(source, {window});
   const views = window.BFReviewViews;
   const state = { expandedIndustries: new Set() };
-  const preview = { hidden: false }, detail = { hidden: true };
-  const card = { querySelector: selector => selector === ".industry-top3" ? preview : detail };
+  const detail = { hidden: true };
+  const card = { querySelector: selector => selector === ".industry-group-body" ? detail : null };
   const button = {
     dataset: { industry: "Semiconductors" }, expanded: "false",
     getAttribute() { return this.expanded; },
@@ -113,13 +113,12 @@ if (mode === "parse") {
   };
   const click = (state,button) => views.toggleIndustryCard(button,state.expandedIndustries);
   click(state, button);
-  eq([button.expanded, preview.hidden, detail.hidden, state.expandedIndustries.has("Semiconductors")],
-     ["true", true, false, true]);
+  eq([button.expanded, detail.hidden, state.expandedIndustries.has("Semiconductors")],
+     ["true", false, true]);
   click(state, button);
-  eq([button.expanded, preview.hidden, detail.hidden, state.expandedIndustries.has("Semiconductors")],
-     ["false", false, true, false]);
-  // Both DOM subtrees keep object identity across expand / collapse.
-  eq(card.querySelector(".industry-top3") === preview, true);
+  eq([button.expanded, detail.hidden, state.expandedIndustries.has("Semiconductors")],
+     ["false", true, false]);
+  // Preserve the nested table and its independent sort across toggles.
   eq(card.querySelector(".industry-group-body") === detail, true);
 
   const stock = {hidden:false, scrollTop:12};
@@ -214,8 +213,7 @@ def test_rs_interaction_budget_and_vs_reference_centering() -> None:
 
 
 def test_stock_only_reset_keeps_toolbar_controls_in_place() -> None:
-    # Stock's sortable table retains its Reset state while Industry never offers
-    # sorting; the summary grows into that grid slot so controls stay anchored.
+    # Stock's sortable table retains its Reset state while Industry uses header sorting; the summary grows into that grid slot so controls stay anchored.
     assert '.results-section[data-view="INDUSTRY"] .results-order-slot { display: none; }' in CSS
     assert '.results-section[data-view="INDUSTRY"] .results-summary { grid-column: 1 / span 2; }' in CSS
     for selector, col in (("view-switch", 3), ("copy-button", 4), ("mobile-filter-button", 5)):

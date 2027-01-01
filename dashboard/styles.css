@@ -1295,3 +1295,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   .rank-button[data-direction]:not([data-direction=none])::after { display:block; line-height:9px; }
   .sector-grid .rank-button { font-size:11px; line-height:1.25; }
 }
+#overview .industry-detail-row :is(button,span) { display:inline-block; margin:3px; padding:6px 9px; border:1px solid #365162; border-radius:6px; background:#10262f; color:#b8cddd; font:inherit; }
+#overview .industry-detail-row button { color:#68e5ce; cursor:pointer; }
+#overview .industry-detail-row button:hover { background:#1b403f; }

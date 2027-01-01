@@ -207,6 +207,18 @@
     selectedIndustry(prefs.industry);
     if(changed)views.applyView(panel,state);
   }
+  panel.addEventListener("bf-inspect",({detail})=>{
+    views.rememberScroll(panel,state);
+    modes[frame]=state.view;
+    statuses[frame]=status;
+    period.value=detail.mid?"midweek":"complete";
+    frame=detail.frame;
+    status=detail.pending?"pending":"confirm";
+    state.view="STOCK";
+    renderedPeriod=null;
+    active().stock=detail.code;
+    render();
+  });
   stockBody.addEventListener("click",event=>{
     const row=event.target.closest("tr[data-code]");
     if (row) selectedStock(active().stock===row.dataset.code?null:row.dataset.code);

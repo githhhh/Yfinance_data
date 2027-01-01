@@ -39,6 +39,7 @@
         if (mid && pool.bool(row.review_b_active)) statuses.add(pool.contextStatus(row,"B"));
       }
       stock.action = statuses.has("ACTIONABLE");
+      stock.inspectPool = pool.isSignalActive(row) || stock.near;
       stock.pool = stock.near ? "临近突破" : stock.action ? "可操作" :
         statuses.has("UNCONFIRMED") ? "未确认" : statuses.has("EXTENDED") ? "已超区间" :
         statuses.has("BELOW_TRIGGER") ? "触发价下" : row.review_membership === "OUT" ? "已离池" : "跟踪中";
@@ -50,7 +51,7 @@
       for (const code of view.members.pending) get(code)[field] = "待确认";
       for (const code of view.members.current) get(code)[field] = "已确认";
     }
-    available.exit = Boolean(history?.available && history.dates[period] === date);
+    available.exit = Boolean(history?.available && (!mid || !history.midweek_fallback) && history.dates[period] === date);
     if (available.exit) {
       const week = watch.week(date);
       for (const row of history[period]) {
@@ -62,7 +63,7 @@
       }
     }
     const structure = history?.structure;
-    available.structure = structure?.status === "AVAILABLE" && structure.meta?.snapshot_date === date;
+    available.structure = ["AVAILABLE","EMPTY"].includes(structure?.status) && structure.meta?.snapshot_date === date;
     if (available.structure) {
       for (const row of structure.rows.filter(r=>r.default_visible)) {
         const stock = get(row.code);
@@ -83,9 +84,16 @@
     line.className = "industry-detail-row";
     const cell = line.insertCell();
     cell.colSpan = detail.cells.length;
-    const parts = [["Pool",r.pool],["日线",r.daily],["周线",r.weekly],
-      ["离池观察",r.exit],["结构",r.structure]];
-    cell.textContent = parts.filter(([,v])=>v).map(([k,v])=>k+" · "+v).join("　");
+    const parts = [["Pool",r.pool,r.inspectPool?"pool":null],["日线",r.daily,"pullback","daily"],
+      ["周线",r.weekly,"pullback","weekly"],["离池观察",r.exit,"exit"],["结构",r.structure,"structure"]];
+    for (const [label,value,target,frame] of parts) {
+      if (!value) continue;
+      const item=document.createElement(target?"button":"span");
+      item.textContent=label+" · "+value+(target?" ›":"");
+      if (target) item.addEventListener("click",()=>window.BFNavigation.inspect(target,
+        {code,mid:model.mid,frame,pending:value==="待确认"}));
+      cell.append(item);
+    }
   }
 
   function render() {

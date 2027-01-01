@@ -82,8 +82,11 @@ async function main(){
       await table.locator('tr[data-code="MGNI"]').click();
       assert.match(await table.locator(".industry-detail-row").innerText(),/已确认/);
       assert.ok(await home.evaluate(el=>[el,...el.querySelectorAll(".industry-list,.sector-grid,.industry-group-toggle,table")].every(n=>n.scrollWidth<=n.clientWidth+1)));
-      await page.goto(url+"#pullback");
-      await page.locator("#pullback-view .industry-group-toggle").first().waitFor({timeout:6000});
+      await table.locator(".industry-detail-row button").filter({hasText:"周线"}).click();
+      await page.locator('#pullback-view [data-view-stock] tr[data-code="MGNI"]').waitFor({timeout:6000});
+      await page.goto(url+"#industry");
+      assert.equal(await toggle.getAttribute("aria-expanded"),"true");
+      assert.equal(await table.locator("tr.selected").getAttribute("data-code"),"MGNI");
       assert.deepEqual(errors,[]);
       await page.close();
     }

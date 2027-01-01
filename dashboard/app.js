@@ -1404,6 +1404,16 @@
     if (industryRefreshPending) refreshIndustryReference();
     syncSelectionLayout();
   });
+  app.addEventListener("bf-inspect", ({detail}) => {
+    if (!data || !state) return;
+    savePeriodContext();
+    restorePeriodContext(detail.mid ? "MIDWEEK" : "WEEKEND");
+    if (!filterRows(rowsForPeriod()).some(row=>row.code===detail.code))
+      Object.assign(state,defaultPeriodContext(state.period),{scope:"ALL_SIGNALS"});
+    state.view="STOCK";
+    state.selected[state.period]=detail.code;
+    render();
+  });
   // Shared, filter-independent facts for the cross-view summary.
   window.BFPoolFacts = {isNearBreakout,isSignalActive,contextStatus,bool};
   window.BFDashboardData.initializeOnShow([app], boot, showBootError);
