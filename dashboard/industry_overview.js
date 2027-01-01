@@ -40,7 +40,7 @@
     const period = mid ? "midweek" : "complete";
     const date = mid ? snapshot.meta.midweek_snapshot_date : snapshot.meta.complete_snapshot_date;
     if (!date) throw new Error("Missing Pool date");
-    const base=snapshot.meta.complete_snapshot_date;
+    const base=mid && !snapshot.meta.midweek_baseline_available ? null : snapshot.meta.complete_snapshot_date;
     const facts=snapshot.industry;
     const valid=facts?.start===base && facts?.end===date && facts &&
       (!mid || (snapshot.meta.midweek_baseline_available && base<date));
@@ -189,7 +189,7 @@
     const {rows,available,date,mid,base,issues}=model;
     const groups=views.groupRows(rows,summarize,rs.cohort);
     panel.dataset.mid=String(mid);
-    caption.textContent=(mid?"Midweek · "+(snapshot.meta.midweek_baseline_available && base<date?stamp(base)+" → ":""):"Complete · ")+stamp(date);
+    caption.textContent=(mid?"Midweek · "+(base && base<date?stamp(base)+" → ":""):"Complete · ")+stamp(date);
     const missing=Object.entries({daily:"Daily",weekly:"Weekly",exit:"Exit",structure:"Structure"})
       .filter(([k])=>!available[k]).map(([,label])=>label).concat(issues);
     const notes=[];
