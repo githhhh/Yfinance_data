@@ -85,22 +85,17 @@
 </head>
 <body>
   <div id="inspection-bar" hidden>
-    <button type="button">← 返回行业纵览</button>
+    <button type="button">← Industry</button>
     <span></span>
   </div>
   <section id="overview" class="watch-layout" data-dashboard-view="industry" hidden>
     <header class="overview-heading">
-      <h1>Industry <span>行业纵览</span></h1>
-      <div class="overview-tabs" role="group" aria-label="行业指标">
-        <button type="button" data-summary="breakout" aria-pressed="true">突破机会</button>
-        <button type="button" data-summary="repair" aria-pressed="false">回撤与修复</button>
-      </div>
+      <h1>Industry</h1>
+      <p id="overview-date" role="status">Loading snapshots…</p>
+      <button type="button" id="overview-help" aria-expanded="false" aria-controls="overview-guide" aria-label="Column guide">?</button>
     </header>
-    <div class="overview-controls">
-      <p id="overview-date" role="status">正在读取行业与策略快照…</p>
-      <label><input id="overview-focus" type="checkbox" checked>仅看信号股</label>
-    </div>
-    <p id="overview-hint"></p>
+    <div id="overview-guide" hidden></div>
+    <div id="overview-status" role="status"></div>
     <div class="industry-list" data-industry-list></div>
   </section>
   <main id="app" class="app-shell" data-dashboard-view="pool" hidden aria-live="polite">

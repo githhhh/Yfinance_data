@@ -152,15 +152,13 @@ async function ready() {
         const summary=()=>[...home.querySelectorAll("[data-industry]")].filter(b=>
           /software.*infrastructure|oil.*midstream/i.test(b.dataset.industry))
           .map(b=>[b.dataset.industry,...[...b.querySelectorAll(".metric")].map(m=>m.textContent)]);
-        const result={date:home.querySelector("#overview-date").innerText,breakout:summary(),checked:0,errors:[]};
-        home.querySelector('[data-summary="repair"]').click();
-        result.repair=summary();
-        home.querySelector('[data-summary="breakout"]').click();
+        const result={date:home.querySelector("#overview-date").innerText,industries:summary(),checked:0,errors:[],
+          coverage:home.querySelector("#overview-status").innerText,rows:home.querySelectorAll("tr[data-code]").length};
         const visible=el=>el && el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<=innerHeight;
         for(const group of home.querySelectorAll("[data-industry]")){
           group.click();
           for(const row of group.closest("section").querySelectorAll("tr[data-code]")){
-            row.click();
+            if(!row.nextElementSibling?.matches(".industry-detail-row"))row.click();
             const link=[...row.nextElementSibling.querySelectorAll("button")].find(b=>b.textContent.startsWith("Pool"));
             if(!link)continue;
             link.click();
@@ -201,7 +199,7 @@ async function ready() {
       await page.goto("http://127.0.0.1:8765/");
       await page.locator('#overview [data-industry="Software"]').click({timeout:7000});
       await page.locator('#overview tr[data-code="DUAL"]').click();
-      await page.locator('#overview .industry-detail-row button').filter({hasText:"可操作"}).click();
+      await page.locator('#overview .industry-detail-row button').filter({hasText:"Actionable"}).click();
       const selected=page.locator('.review-table tr.selected[data-code="DUAL"]');
       await selected.waitFor({timeout:7000});
       assert.equal(await selected.locator(".bp-status-line.is-active .status-text").innerText(),"ACTIONABLE");

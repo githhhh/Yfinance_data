@@ -80,12 +80,12 @@
   const sortMemory = new WeakMap();
   function industryHtml({groups, expanded, columns, rowHtml, metrics, values,
     emptyText="No matching records.", loading=false, notice="", label="Industry review results",
-    summary=()=>"", scope=label, rating=stockRS}) {
+    summary=()=>"", scope=label, rating=stockRS, headings=["行业","相对强度"], help={}}) {
     const wrap = content => `<div class="industry-list" data-industry-list data-scope="${esc(scope)}" tabindex="0" aria-label="${esc(label)}">${content}</div>`;
     if (loading) return wrap('<div class="industry-notice" role="status">Loading industry reference…</div>');
     if (!groups.length) return wrap(`<div class="no-results">${esc(emptyText)}</div>`);
-    const fields = [["行业",g=>g.name],["相对强度",g=>g.rs,v=>`<span class="industry-group-rs"><span class="metric-prefix">RS </span>${esc(rsText(v))}</span>`],...metrics];
-    const head = (name,i) => `<button type="button" data-rank="${i}" class="rank-button">${esc(name)}</button>`;
+    const fields = [[headings[0],g=>g.name],[headings[1],g=>g.rs,v=>`<span class="industry-group-rs"><span class="metric-prefix">RS </span>${esc(rsText(v))}</span>`],...metrics];
+    const head = (name,i) => `<button type="button" data-rank="${i}" class="rank-button"${help[name]?` title="${esc(help[name])}"`:""}>${esc(name)}</button>`;
     const header = fields.map(([name],i)=>`<div role="columnheader">${head(name,i)}</div>`).join("");
     return wrap(`${notice ? `<div class="industry-notice" role="status">${esc(notice)}</div>` : ""}
       <div class="sector-grid" style="--metrics:${fields.length-1}">

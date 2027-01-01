@@ -118,6 +118,8 @@
 
   function industryForCode(code) {
     const ticker = String(code ?? "").trim().toUpperCase();
+    const frozen=dashboard?.industry?.industries;
+    if (frozen && Object.hasOwn(frozen,ticker)) return frozen[ticker];
     const stockIndustry = ratingFor(ticker)?.industry || "";
     const memberIndustry = industries.members.get(ticker) || "";
     const industry = stockIndustry || memberIndustry;

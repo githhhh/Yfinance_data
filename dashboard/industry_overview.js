@@ -8,16 +8,30 @@
   const rs = window.BFIndustryRS;
   const state = views.createState("INDUSTRY");
   const caption = document.getElementById("overview-date");
-  const hint = document.getElementById("overview-hint");
+  const status = document.getElementById("overview-status");
   const escape = value => String(value ?? "—").replaceAll("&","&amp;").replaceAll("<","&lt;")
     .replaceAll(">","&gt;").replaceAll('"',"&quot;");
-  const focus = document.getElementById("overview-focus");
-  const modes = new Map(["breakout","repair"].map(key=>[key,{
-    focused:true, selected:null, positions:new Map()
-  }]));
-  let model, mode="breakout";
-  const current=()=>modes.get(mode);
-  const list=()=>panel.querySelector("[data-industry-list]");
+  let model, selected=null;
+  const help={
+    Industry:"按完整周 RS 分类，新成员使用当前分类",RS:"最新相对强度，默认降序",
+    Stocks:"本周跟踪股票去重数，含周末成员和本期新增",
+    Near:"Pool 和 Structure 中临近突破的股票去重数",
+    Unconfirmed:"已触发但尚未确认突破",Actionable:"已确认且处于可操作区间",
+    Daily:"日线回撤，主表仅计确认",Weekly:"周线回撤，主表仅计确认",
+    Recovery:"离池后本周回撤确认或收复上沿，按股票去重",
+    WTD:"距完整周收盘的累计涨跌幅。行业取周末固定成员的中位数，排除新增及行情缺失",
+    Up:"上涨家数 / 有效可比的周末成员，按上涨比例排序",
+    Code:"股票代码，New 表示本期新增，Base 表示仅在周末集合中",
+    Breakout:"当前突破状态", "Vs Ref":"距当前突破参考价或结构上沿的涨跌幅",
+    Exit:"离池观察状态",Structure:"结构观察状态"
+  };
+  const guide=document.getElementById("overview-guide");
+  const helpButton=document.getElementById("overview-help");
+  helpButton.onclick=()=>{
+    guide.hidden=!guide.hidden;
+    helpButton.setAttribute("aria-expanded",String(!guide.hidden));
+    window.dispatchEvent(new Event("resize"));
+  };
 
   // Only join facts from the same trading date. Absence of a source is
   // distinct from a valid empty result. A symbol can belong to many views.
@@ -26,12 +40,20 @@
     const period = mid ? "midweek" : "complete";
     const date = mid ? snapshot.meta.midweek_snapshot_date : snapshot.meta.complete_snapshot_date;
     if (!date) throw new Error("Missing Pool date");
-    const comparison = Boolean(mid && snapshot.meta.midweek_baseline_available &&
-      snapshot.meta.review_comparison_basis!=="UNAVAILABLE");
+    const base=snapshot.meta.complete_snapshot_date;
+    const facts=snapshot.industry;
+    const valid=facts?.start===base && facts?.end===date && facts &&
+      (!mid || (snapshot.meta.midweek_baseline_available && base<date));
     const stocks = new Map();
     function get(code) {
       if (!stocks.has(code)) stocks.set(code,{code});
       return stocks.get(code);
+    }
+    if (valid) {
+      for (const code of facts.base) get(code).base=true;
+      for (const code of facts.current) get(code).current=true;
+    } else if (mid) {
+      for (const row of snapshot.views.weekend.rows) get(row.code).base=true;
     }
     for (const row of snapshot.views[mid ? "midweek" : "weekend"].rows) {
       const stock = get(row.code);
@@ -53,17 +75,11 @@
         stock.reference=source;
         stock.distance = pool.contextDistance(row,source);
       }
-      if (comparison && stock.unconfirmed) {
-        const weekend=pool.bool(row.review_a_active);
-        const midweek=pool.bool(row.review_b_active);
-        stock.added=midweek && !weekend;
-        stock.origin=stock.added ? "本周新增" : midweek ? "两期均有买点" : "周末延续";
-      }
-      stock.pool = stock.near ? "临近突破" : stock.action ? "可操作" : stock.unconfirmed ? "未确认"
-        : [a,b].includes("EXTENDED") ? "已超区间" : [a,b].includes("BELOW_TRIGGER") ? "触发价下"
-        : missing ? "缺数据" : row.review_membership === "OUT" ? "已离池" : "跟踪中";
-      if (missing && b) stock.note = "周末缺数据，显示周中状态";
-      else if (stock.unconfirmed) stock.note = "已触发，尚未通过突破确认";
+      stock.pool = stock.near ? "Near" : stock.action ? "Actionable" : stock.unconfirmed ? "Unconfirmed"
+        : [a,b].includes("EXTENDED") ? "Extended" : [a,b].includes("BELOW_TRIGGER") ? "Below"
+        : missing ? "No data" : row.review_membership === "OUT" ? "Out" : "Tracked";
+      if (missing && b) stock.note = "Weekend price unavailable";
+      else if (stock.unconfirmed) stock.note = "Awaiting breakout confirmation";
       if (row.review_membership === "OUT") stock.out = true;
     }
     const available = {};
@@ -72,12 +88,12 @@
       if (!available[field]) continue;
       for (const code of view.members.pending) {
         const stock = get(code);
-        stock[field] = "待确认";
+        stock[field] = "Pending";
         if (field==="daily") stock.dailyPending = true;
       }
       for (const code of view.members.current) {
         const stock=get(code);
-        stock[field]="已确认";
+        stock[field]="Confirm";
         if (field==="daily") stock.confirmDate=view.facts?.[code]?.confirm?.confirm_date;
       }
     }
@@ -89,7 +105,7 @@
         const stock = get(row.code);
         if (watch.focusEvent(row,"CEILING_RECLAIMED",week)) stock.reclaimed = true;
         if (watch.focusEvent(row,"PENDING_CONFIRMED",week)) stock.recovered = true;
-        stock.exit = stock.reclaimed && stock.recovered ? "确认并收复" : stock.reclaimed ? "收复上沿" : stock.recovered ? "回撤确认" : "观察中";
+        stock.exit = stock.reclaimed && stock.recovered ? "Both" : stock.reclaimed ? "Reclaimed" : stock.recovered ? "Confirmed" : "Watching";
       }
     }
     const structure = history?.structure;
@@ -100,35 +116,34 @@
         stock.setup = row.state === "AWAITING_BREAKOUT";
         if (stock.setup && !stock.poolStatus && Number.isFinite(row.vs_ceiling_pct)) {
           stock.distance=row.vs_ceiling_pct;
-          stock.note="距参考价按结构上沿计算";
+          stock.note="Ref · Structure ceiling";
         }
-        stock.structure = stock.setup ? "临近突破" : watch.structureLabels[row.state];
+        stock.structure = stock.setup ? "Near" : watch.structureLabels[row.state];
       }
     }
-    return {date,mid,comparison,available,rows:[...stocks.values()]};
+    const issues=valid ? facts.issues : mid ? ["Weekend baseline"] : [];
+    for (const r of stocks.values()) {
+      if (valid && mid) {
+        if (Number.isFinite(facts.wtd[r.code])) r.wtd=facts.wtd[r.code];
+        if (!issues.some(i=>i!=="Weekend RS") && !r.base && r.current) r.tag="New";
+        if (r.base && !r.current) r.tag="Base";
+      }
+    }
+    return {date,base,mid,available,issues,rows:[...stocks.values()]};
   }
 
-  panel.addEventListener("click",event=>{
-    const button=event.target.closest("[data-industry]");
-    if (!button || button.getAttribute("aria-expanded")!=="false") return;
-    for (const prefs of modes.values()) {
-      if (prefs.selected && (rs.industryForCode(prefs.selected)||"Unclassified")===button.dataset.industry)
-        prefs.selected=null;
-    }
-  });
-
   function select(code) {
-    current().selected = current().selected === code ? null : code;
+    selected = selected === code ? null : code;
     showSelection();
   }
 
   function showSelection() {
-    const code = current().selected;
+    const code = selected;
     views.updateIndustrySelection(panel,code);
     const detail = panel.querySelector("tr.selected[data-code]");
-    if (!detail) return;
+    if (!detail) { selected=null; return; }
     if (detail.closest(".industry-group-body")?.hidden) {
-      current().selected=null;
+      selected=null;
       views.updateIndustrySelection(panel,null);
       return;
     }
@@ -138,98 +153,92 @@
     line.className = "industry-detail-row";
     const cell = line.insertCell();
     cell.colSpan = detail.cells.length;
-    const parts = [["Pool",r.pool && r.pool+(r.out && r.pool!=="已离池"?" · 已离池":""),r.poolStatus?"pool":null],["日线",r.daily,"pullback","daily"],
-      ["日线",r.dailyPending && r.daily==="已确认" ? "待确认" : null,"pullback","daily"],
-      ["周线",r.weekly,"pullback","weekly"],["离池观察",r.exit,"exit"],["结构",r.structure,"structure"]];
+    const parts = [["Pool",r.pool && r.pool+(r.out && r.pool!=="Out"?" · Out":""),r.poolStatus?"pool":null],["Daily",r.daily,"pullback","daily"],
+      ["Daily",r.dailyPending && r.daily==="Confirm" ? "Pending" : null,"pullback","daily"],
+      ["Weekly",r.weekly,"pullback","weekly"],["Exit",r.exit,"exit"],["Structure",r.structure,"structure"]];
     for (const [label,value,target,frame] of parts) {
       if (!value) continue;
       const item=document.createElement(target?"button":"span");
       item.textContent=label+" · "+value+(target?" ›":"");
       if (target) item.addEventListener("click",()=>window.BFNavigation.inspect(target,
-        {code,industry:rs.industryForCode(code),reference:r.reference,mid:model.mid,frame,poolStatus:r.poolStatus,pending:value==="待确认"}));
+        {code,industry:rs.industryForCode(code),reference:r.reference,mid:model.mid,frame,poolStatus:r.poolStatus,pending:value==="Pending"}));
       cell.append(item);
     }
-    if (r.origin) cell.append(document.createTextNode(" "+r.origin+" · "));
-    if (r.confirmDate) cell.append(document.createTextNode(" 日线确认 "+r.confirmDate+" "));
+    if (!cell.children.length) cell.textContent=r.tag==="Base"?"Weekend member · No current setup":"Tracked · No current setup";
+    if (model.mid && r.wtd==null) cell.append(document.createTextNode(" · WTD unavailable"));
+    if (r.confirmDate) cell.append(document.createTextNode(" Daily confirmed "+r.confirmDate+" "));
     if (r.note) cell.append(document.createTextNode(r.note));
-    if (r.dailyPending && r.daily==="已确认") cell.append(document.createTextNode("本周有确认，当前另有待确认记录"));
+    if (r.dailyPending && r.daily==="Confirm") cell.append(document.createTextNode("Also pending"));
   }
+
+  function summarize(group) {
+    const base=group.rows.filter(r=>r.base);
+    const changes=base.map(r=>r.wtd).filter(Number.isFinite).sort((a,b)=>a-b);
+    const n=changes.length, up=changes.filter(v=>v>0).length;
+    const wtd=n?(changes[Math.floor((n-1)/2)]+changes[Math.floor(n/2)])/2:null;
+    return {...group,wtd,n,up,base:base.length};
+  }
+  const pct=v=>v==null?"—":(v>0?"+":"")+v.toFixed(2)+"%";
+  const change=v=>'<span class="'+(v>0?"gain":v<0?"loss":"")+'">'+pct(v)+'</span>';
+  const stamp=d=>d?new Date(d+"T00:00:00Z").toLocaleDateString("en-US",{
+    month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}):"—";
 
   function render() {
     if (!model) return;
-    const {rows,available,date,mid} = model;
-    const repair = mode==="repair";
-    const relevant = rows.filter(r=>repair ? r.daily || r.weekly || r.exit : r.pool || r.structure);
-    const signals = relevant.filter(r=>repair
-      ? r.daily==="已确认" || r.weekly==="已确认" || r.reclaimed || r.recovered
-      : r.near || r.setup || r.unconfirmed || r.action);
-    const visible = current().focused ? signals : relevant;
-    const hits=new Set(signals);
-    const groups = views.groupRows(relevant,g=>{
-      const matched=g.rows.filter(r=>hits.has(r));
-      return {...g,total:g.rows.length,hits:matched.length,rows:current().focused?matched:g.rows};
-    }).filter(g=>g.rows.length);
-    const missing = Object.entries(repair ? {daily:"日线",weekly:"周线",exit:"离池观察"} : {structure:"结构观察"})
-      .filter(([key])=>!available[key]).map(([,label])=>label);
-    const source = rs.sourceDate();
-    const unavailable=repair && missing.length===3;
-    const incomplete=missing.length>0;
-    caption.textContent = date+" · "+(mid?"周中快照":"完整周")+(unavailable?" · 数据不可用":(incomplete?" · 部分数据":"")+" · 命中 "+signals.length+" / 跟踪 "+relevant.length+" 只")
-      +(source && source!==date?" · 相对强度参考 "+source:"")
-      +(missing.length?" · 缺少同日数据："+missing.join("、"):"");
-    hint.textContent = "命中/跟踪按本页可用来源去重，点击按比例排序。跟踪为筛选前集合，非全行业。"
-      +(repair?"日线、周线和离池修复可能重叠。":"临近合并 Pool 与结构观察。"+
-        (model.comparison?"其中新增仅计未确认中只有周中买点的股票。":""))
-      +(!repair && !available.structure?"结构缺失，仅统计 Pool。":"");
+    const {rows,available,date,mid,base,issues}=model;
+    const groups=views.groupRows(rows,summarize);
+    panel.dataset.mid=String(mid);
+    caption.textContent=(mid?"Midweek · "+stamp(base)+" → ":"Complete · ")+stamp(date);
+    const missing=Object.entries({daily:"Daily",weekly:"Weekly",exit:"Exit",structure:"Structure"})
+      .filter(([k])=>!available[k]).map(([,label])=>label).concat(issues);
+    const notes=[];
+    if (missing.length) notes.push("Unavailable · "+missing.join(", "));
+    if (rs.sourceDate() && rs.sourceDate()!==date) notes.push("RS · "+stamp(rs.sourceDate()));
+    const count=groups.reduce((n,g)=>n+g.n,0), total=groups.reduce((n,g)=>n+g.base,0);
+    if (mid && count<total) notes.push("WTD coverage "+count+"/"+total);
+    status.textContent=notes.join("   ·   ");
     if (retryNeeded) {
       const retry=document.createElement("button");
-      retry.textContent="重试加载";
+      retry.textContent="Retry";
       retry.addEventListener("click",retryMissing);
-      caption.append(" ",retry);
+      status.append(" ",retry);
     }
-    const count = (field,test) => g => available[field]===false ? null : g.rows.filter(test).length;
-    const metric=(label,source,test)=>[label,count(source,test),null,true];
-    const metrics = repair ? [
-      metric("日线确认","daily",r=>r.daily==="已确认"),
-      metric("周线确认","weekly",r=>r.weekly==="已确认"),
-      metric("离池修复","exit",r=>r.reclaimed || r.recovered)
-    ] : [
-      metric("临近突破","pool",r=>r.near || r.setup),metric("未确认","pool",r=>r.unconfirmed),metric("可操作","pool",r=>r.action)
+    const metric=(name,test,source)=>[name,g=>available[source]===false?null:g.rows.filter(test).length,null,true];
+    const metrics=[
+      ["Stocks",g=>g.rows.length],
+      metric("Near",r=>r.near || r.setup),
+      metric("Unconfirmed",r=>r.unconfirmed),metric("Actionable",r=>r.action),
+      metric("Daily",r=>r.daily==="Confirm","daily"),
+      metric("Weekly",r=>r.weekly==="Confirm","weekly"),
+      metric("Recovery",r=>r.reclaimed || r.recovered,"exit")
     ];
-    metrics.unshift(["命中/跟踪",g=>g.hits/g.total,(_,g)=>g.hits+"/"+g.total]);
-    if (!repair && model.comparison)
-      metrics.splice(3,0,metric("其中新增","pool",r=>r.added));
-    const columns=["股票","相对强度","突破状态","距参考价","日线回撤","周线回撤",repair?"离池观察":"结构观察"];
-    const values=r=>[r.code,views.stockRS(r.code),r.pool,r.distance,r.daily,r.weekly,repair?r.exit:r.structure];
-    const html = views.industryHtml({groups,columns,values,metrics,scope:mode,
-      emptyText:unavailable?"缺少同日数据，无法判断本期信号。":incomplete?"可用来源暂无匹配记录，其余来源缺少同日数据。":relevant.length?"本期暂无对应信号，取消「仅看信号股」可查看跟踪股票。":"本期没有可展示的跟踪股票，请核对快照日期。",
-      expanded:state.expandedIndustries, ...views.referencePresentation(rows.length>0),
+    if (mid) metrics.push(["WTD",g=>g.wtd,change],["Up",g=>g.n?g.up/g.n:null,
+      (_,g)=>g.n?g.up+"/"+g.n+(g.n<g.base?"*":""):"—"]);
+    const columns=["Code","RS","Breakout","Vs Ref","Daily","Weekly","Exit","Structure"];
+    if (mid) columns.push("WTD");
+    const values=r=>[r.code,views.stockRS(r.code),r.pool,r.distance,r.daily,r.weekly,r.exit,r.structure,
+      ...(mid?[r.wtd]:[])];
+    const events=new Set(["Near","Unconfirmed","Actionable","Confirm","Reclaimed","Confirmed","Both"]);
+    const html=views.industryHtml({groups,columns,values,metrics,scope:"overview",headings:["Industry","RS"],help,
+      emptyText:missing.length?"Snapshot incomplete":"No stocks tracked",
+      summary:g=>g.name+(mid?" · WTD "+g.n+"/"+g.base:""),
+      expanded:state.expandedIndustries,...views.referencePresentation(rows.length>0),
       rowHtml:r=>{
-        const events=["临近突破","未确认","可操作","已确认","收复上沿","回撤确认","确认并收复"];
-        const display=values(r);
-        if (r.distance!=null) display[3]=(r.distance>0?"+":"")+r.distance.toFixed(2)+"%";
-        const cells=display.map((v,i)=>`<td data-label="${columns[i].slice(0,2)}"${i>1 && events.includes(v)?" data-event":""}>${escape(v)}${i===2 && r.origin?"<small>"+escape(r.origin)+"</small>":""}</td>`);
-        return `<tr data-code="${escape(r.code)}">${cells.join("")}</tr>`;
+        const cells=values(r).map((v,i)=>{
+          const value=i===8?change(v):i===3?pct(v):escape(v);
+          const tag=i===0 && r.tag?"<small>"+r.tag+"</small>":"";
+          return '<td'+(events.has(v)?" data-event":"")+'>'+value+tag+'</td>';
+        });
+        return '<tr data-code="'+escape(r.code)+'">'+cells.join("")+'</tr>';
       }
     });
-    views.replaceIndustry(panel,html,state,select,()=>current().selected);
+    views.replaceIndustry(panel,html,state,select,()=>selected);
     showSelection();
+    guide.innerHTML=Object.entries(help).filter(([key])=>mid || !["WTD","Up"].includes(key))
+      .map(([key,value])=>"<div><b>"+escape(key)+"</b> "+escape(value)+"</div>").join("")+
+      "<div>0 表示有效零值，— 表示无对应记录或数据缺失。"+(mid?"* 表示部分成员缺少可比行情。":"")+"</div>";
   }
 
-  function changeView(next,focused) {
-    current().positions.set(current().focused,list().scrollTop);
-    mode=next;
-    current().focused=focused;
-    focus.checked=focused;
-    for(const tab of panel.querySelectorAll("[data-summary]")) tab.setAttribute("aria-pressed",String(tab.dataset.summary===mode));
-    render();
-    list().scrollTop=current().positions.get(focused)??0;
-  }
-  focus.addEventListener("change",()=>changeView(mode,focus.checked));
-  panel.querySelectorAll("[data-summary]").forEach(button=>button.addEventListener("click",()=>{
-    const next=button.dataset.summary;
-    if (next!==mode) changeView(next,modes.get(next).focused);
-  }));
   document.getElementById("app").addEventListener("bf-rs-updated",render);
   let retryNeeded=false, pending=null;
   function refresh() {
@@ -244,8 +253,8 @@
     return pending;
   }
   function retryMissing() {
-    if (retryNeeded) refresh().catch(()=>{caption.textContent="加载失败，请切换页面后重试。";});
+    if (retryNeeded) refresh().catch(()=>{caption.textContent="Load failed. Reopen to retry.";});
   }
   panel.addEventListener("bf-view-shown",retryMissing);
-  data.initializeOnShow([panel],refresh,()=>{ caption.textContent="无法加载行业快照，请切换页面后重试。"; });
+  data.initializeOnShow([panel],refresh,()=>{ caption.textContent="Snapshot unavailable. Reopen to retry."; });
 })();

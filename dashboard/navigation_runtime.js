@@ -139,7 +139,7 @@
     activate(key,false);
     const session = inspection = {};
     panel.dataset.inspecting="true";
-    const origin = "来自 "+(detail.industry || "行业纵览")+" · "+detail.code;
+    const origin = "From "+(detail.industry || "Industry")+" · "+detail.code;
     const label = backBar.querySelector("span");
     label.title=origin;
     function updateLabel(){
