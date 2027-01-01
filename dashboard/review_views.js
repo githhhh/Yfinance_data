@@ -185,7 +185,13 @@
     if (!industryShell) return;
     bindSorting(industryShell,expanded);
     industryShell.querySelectorAll(".industry-group-toggle").forEach(button =>
-      button.addEventListener("click",()=>toggleIndustryCard(button,expanded)));
+      button.addEventListener("click",()=>{
+        const closing=button.getAttribute("aria-expanded")==="true";
+        const code=selectedCode();
+        if (closing && code && [...button.closest(".industry-group").querySelectorAll("tr[data-code]")]
+          .some(row=>row.dataset.code===code)) onSelect(code);
+        toggleIndustryCard(button,expanded);
+      }));
     industryShell.querySelectorAll(".industry-stock-table tbody tr[data-code]").forEach(row => {
       row.addEventListener("click",()=>{
         onSelect(row.dataset.code);

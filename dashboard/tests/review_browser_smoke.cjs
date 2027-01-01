@@ -160,6 +160,16 @@ async function ready() {
       await selected.waitFor({timeout:7000});
       assert.equal(await selected.locator(".bp-status-line.is-active .status-text").innerText(),"ACTIONABLE");
       assert.match(await page.locator(width<=760?".mobile-detail-row":".selected-strip").innerText(),/185/);
+      await page.locator("#inspection-bar button").click();
+      const homeRow=page.locator('#overview tr.selected[data-code="DUAL"]');
+      await homeRow.waitFor({timeout:6000});
+      assert.equal(await homeRow.getAttribute("aria-expanded"),"true");
+      assert.equal(await page.locator('#app [data-action="scope"][data-value="CHANGES"]').getAttribute("aria-pressed",{timeout:4000}),"true");
+      assert.equal(await selected.count(),0);
+      await page.goForward();
+      await selected.waitFor({timeout:6000});
+      await page.goBack();
+      await homeRow.waitFor({timeout:6000});
       await page.close();
     }
     for (const viewport of [

@@ -121,3 +121,14 @@
 @media (prefers-reduced-motion: reduce) {
   .dock-items { transition: none; }
 }
+
+/* Only a direct inspection from the overview gets a return affordance. */
+#inspection-bar:not([hidden]) {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  max-width:1240px; margin:auto; padding:max(4px,env(safe-area-inset-top)) clamp(10px,2vw,24px) 0;
+  color:var(--muted); font-size:12px;
+}
+#inspection-bar button {
+  border:1px solid var(--line); border-radius:6px; background:var(--panel);
+  color:var(--cyan); padding:6px 10px; min-height:36px; cursor:pointer;
+}

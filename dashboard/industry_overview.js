@@ -97,6 +97,12 @@
     views.updateIndustrySelection(panel,code);
     const detail = panel.querySelector("tr.selected[data-code]");
     if (!detail) return;
+    if (detail.closest(".industry-group-body")?.hidden) {
+      current().selected=null;
+      views.updateIndustrySelection(panel,null);
+      return;
+    }
+    detail.setAttribute("aria-expanded","true");
     const r = model.rows.find(row=>row.code===code);
     const line = detail.parentElement.insertRow(detail.sectionRowIndex+1);
     line.className = "industry-detail-row";

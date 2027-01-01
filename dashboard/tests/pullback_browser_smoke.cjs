@@ -97,6 +97,8 @@ async function main(){
       await page.locator('#pullback-view [data-view-stock] tr[data-code="MGNI"]').waitFor({timeout:6000});
       await page.goBack();
       await home.waitFor({state:"visible",timeout:6000});
+      assert.equal(await page.locator("#pullback-view [data-view-stock] tr.selected").count(),0);
+      assert.equal(await page.locator("#pullback-view [data-view-stock]").evaluate(el=>el.hidden),true);
       assert.equal(await table.locator("tr[data-code]").count(),1);
       await home.locator("#overview-focus").uncheck();
       assert.equal(await table.locator("tr[data-code]").count(),23);
@@ -106,6 +108,10 @@ async function main(){
       await home.locator('[data-summary="repair"]').click();
       assert.equal(await toggle.getAttribute("aria-expanded"),"true");
       assert.equal(await table.locator("tr.selected").getAttribute("data-code"),"MGNI");
+      await toggle.click();
+      assert.equal(await home.locator(".industry-detail-row").count(),0);
+      await toggle.click();
+      assert.equal(await table.locator("tr.selected").count(),0);
       assert.deepEqual(errors,[]);
       await page.close();
     }
@@ -374,6 +380,10 @@ async function main(){
       await row.waitFor();
       assert.equal(await panel.locator("[data-status=pending]").getAttribute("aria-pressed"),"true");
       assert.equal(await row.getAttribute("aria-selected"),"true");
+      await page.goBack();
+      await home.waitFor({state:"visible",timeout:6000});
+      assert.equal(await panel.locator("[data-pullback-period]").inputValue(),"complete");
+      assert.equal(await panel.locator("[data-view-stock]").evaluate(el=>el.hidden),true);
       assert.deepEqual(errors,[]);
       await page.close();
     }

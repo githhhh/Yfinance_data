@@ -1427,6 +1427,12 @@
 
   app.addEventListener("bf-inspect", ({detail}) => {
     if (!data || !state) return;
+    const prior = state;
+    state = structuredClone(prior);
+    detail.restoreOnLeave(()=>{
+      state=prior;
+      render();
+    });
     savePeriodContext();
     restorePeriodContext(detail.mid ? "MIDWEEK" : "WEEKEND");
     alignPoolInspection(detail);

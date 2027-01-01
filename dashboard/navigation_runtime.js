@@ -9,6 +9,9 @@
   const scrollSelectors = "[data-table-shell], [data-industry-list], .watch-table-wrap";
   const positions = new Map();
   let current = null;
+  let inspection = null;
+  const backBar = document.getElementById("inspection-bar");
+  backBar.querySelector("button").addEventListener("click",()=>history.back());
   let hideTimer = null;
   const desktop = matchMedia("(width > 760px) and (hover: hover) and (pointer: fine)");
 
@@ -97,7 +100,13 @@
     if (!panels.has(key) || key === current) return;
     if (current !== null) {
       const previous = panels.get(current);
-      positions.set(current, {
+      // A temporary inspection has its own position. Never replace the
+      // saved Dock position with the jump target's scroll offset.
+      if (inspection) {
+        inspection.restore?.();
+        inspection=null;
+        backBar.hidden=true;
+      } else positions.set(current, {
         windowY: window.scrollY,
         lists: scrollContainers(previous).map(captureList),
       });
@@ -120,17 +129,23 @@
   }
 
   // A drill-down is explicit. Ordinary Dock visits restore the prior view.
-  function inspect(key, detail) {
+  function inspect(key, detail, push = true) {
     const panel = panels.get(key);
     // Preserve the overview as a real Back destination. Simple Dock changes
     // still replace the active route and do not accumulate history entries.
-    history.pushState(null,"","#"+key);
+    if (push) history.pushState({industryTarget:key,detail},"","#"+key);
     activate(key,false);
+    const session = inspection = {};
+    backBar.querySelector("span").textContent = "临时查看 · "+detail.code;
+    backBar.hidden=false;
+    scheduleListFit();
     const reveal = () => {
-      if (current !== key) return;
-      panel.dispatchEvent(new CustomEvent("bf-inspect",{detail}));
+      if (inspection !== session) return;
+      panel.dispatchEvent(new CustomEvent("bf-inspect",{detail:{
+        ...detail, restoreOnLeave:fn=>{ session.restore=fn; }
+      }}));
       requestAnimationFrame(()=>{
-        if (current !== key) return;
+        if (inspection !== session) return;
         const target = [...panel.querySelectorAll("tr[data-code],tr[data-structure-code]")]
           .find(row=>row.getClientRects().length && (row.dataset.code ?? row.dataset.structureCode)===detail.code);
         target?.scrollIntoView({block:"center"});
@@ -194,13 +209,18 @@
     if (desktop.matches && !dock.contains(event.target)) setOpen(false);
   });
   buttons.forEach(button => button.addEventListener("click", () => {
-    activate(button.dataset.dockView);
+    if (inspection && button.dataset.dockView==="industry") history.back();
+    else activate(button.dataset.dockView);
   }));
   document.addEventListener("click", event => {
     const link = event.target.closest("[data-dashboard-link]");
     if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     activate(link.dataset.dashboardLink);
+  });
+  window.addEventListener("popstate",({state})=>{
+    if (state?.industryTarget===route() && current==="industry" && state.detail?.code)
+      inspect(state.industryTarget,state.detail,false);
   });
   window.addEventListener("hashchange", () => activate(route(), false));
   desktop.addEventListener("change", syncLayout);

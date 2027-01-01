@@ -315,6 +315,18 @@ $("app").addEventListener("bf-rs-updated",function(){
  }
 });
 exitView.addEventListener("bf-inspect",({detail})=>{
+ const prior={period:$("period").value,reason:$("reason").value,eventFilter,selectedCode,
+  view:exitViewState.view,industry:{...exitIndustrySelected}};
+ detail.restoreOnLeave(()=>{
+  $("period").value=prior.period;
+  $("reason").value=prior.reason;
+  eventFilter=prior.eventFilter;
+  selectedCode=prior.selectedCode;
+  Object.assign(exitIndustrySelected,prior.industry);
+  exitViewState.view=prior.view;
+  views.applyView(exitView,exitViewState);
+  rerender();
+ });
  $("period").value=detail.mid?"midweek":"complete";
  $("reason").value="ALL";
  eventFilter=null;
@@ -324,6 +336,16 @@ exitView.addEventListener("bf-inspect",({detail})=>{
  rerender();
 });
 structureView.addEventListener("bf-inspect",({detail})=>{
+ const prior={filter:$("structure-state").value,view:structureViewState.view,
+  structureSelected,structureIndustrySelected};
+ detail.restoreOnLeave(()=>{
+  $("structure-state").value=prior.filter;
+  structureViewState.view=prior.view;
+  structureSelected=prior.structureSelected;
+  structureIndustrySelected=prior.structureIndustrySelected;
+  views.applyView(structureView,structureViewState);
+  renderStructure();
+ });
  $("structure-state").value="DEFAULT";
  structureViewState.view="STOCK";
  views.applyView(structureView,structureViewState);

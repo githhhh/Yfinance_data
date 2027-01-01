@@ -11,7 +11,7 @@
   let frame="weekly", status="confirm", syncSort;
   const modes = {daily:"STOCK",weekly:"INDUSTRY"};
   const statuses = {daily:"confirm",weekly:"confirm"};
-  const prefsByKey = new Map();
+  let prefsByKey = new Map();
   const key = () => [frame,period.value,status].join("/");
   function active(){
     if(!prefsByKey.has(key()))prefsByKey.set(key(),{
@@ -214,8 +214,20 @@
   }
   panel.addEventListener("bf-inspect",({detail})=>{
     views.rememberScroll(panel,state);
-    modes[frame]=state.view;
-    statuses[frame]=status;
+    const prior={frame,status,period:period.value,view:state.view,prefsByKey,
+      modes:{...modes},statuses:{...statuses}};
+    prefsByKey=new Map();
+    detail.restoreOnLeave(()=>{
+      frame=prior.frame;
+      status=prior.status;
+      period.value=prior.period;
+      state.view=prior.view;
+      prefsByKey=prior.prefsByKey;
+      Object.assign(modes,prior.modes);
+      Object.assign(statuses,prior.statuses);
+      renderedPeriod=null;
+      render();
+    });
     period.value=detail.mid?"midweek":"complete";
     frame=detail.frame;
     status=detail.pending?"pending":"confirm";
