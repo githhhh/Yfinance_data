@@ -58,10 +58,10 @@
     bottom: calc(var(--dock-gap) + env(safe-area-inset-bottom, 0px));
     left: 50%;
     transform: translateX(-50%);
-    width: min(320px, calc(100% - 24px));
+    width: min(410px, calc(100% - 12px));
   }
   .dock-items { height: var(--dock-height); border-radius: 26px; }
-  .dock-items button { flex: 1; min-height: 42px; border-radius: 22px; }
+  .dock-items button { padding-inline: 0; flex: 1; min-height: 42px; border-radius: 22px; }
   .app-shell, .watch-layout { padding-bottom: var(--dock-clearance); }
   .watch-layout { padding-top: max(12px, env(safe-area-inset-top, 0px)); }
   /* Scrollable clearance, not a reserved dock row or reduced list viewport. */
@@ -121,3 +121,21 @@
 @media (prefers-reduced-motion: reduce) {
   .dock-items { transition: none; }
 }
+
+/* Only a direct inspection from the overview gets a return affordance. */
+#inspection-bar:not([hidden]) {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  max-width:1240px; margin:auto; padding:max(4px,env(safe-area-inset-top)) clamp(10px,2vw,24px) 0;
+  color:var(--muted); font-size:12px;
+}
+#inspection-bar button {
+  border:1px solid var(--line); border-radius:6px; background:var(--panel);
+  color:var(--cyan); padding:6px 10px; min-height:36px; cursor:pointer;
+}
+
+#inspection-bar:not([hidden]) {
+  position:sticky; top:0; z-index:1000; background:var(--panel);
+  border-bottom:1px solid var(--line); padding-bottom:4px;
+}
+#inspection-bar button { flex:none; min-height:40px; }
+#inspection-bar span { text-align:right; overflow-wrap:anywhere; line-height:1.35; }

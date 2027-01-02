@@ -140,6 +140,101 @@ async function ready() {
     .find(p => fs.existsSync(p));
   const browser = await chromium.launch(executablePath ? { executablePath, headless: true, args: ["--no-sandbox"] } : { channel: "chrome", headless: true });
   try {
+    // Exercise the actual production build before intercepting any requests.
+    // Check every visible Pool link, including stocks outside the initial viewport.
+    {
+      const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+      await page.goto("http://127.0.0.1:8765/");
+      await page.waitForSelector("#overview .industry-group-toggle,#overview .no-results",{timeout:15000});
+      const watch=JSON.parse(fs.readFileSync(path.join(root,"data/pool_exit_watch.json"),"utf8"));
+      const actual=JSON.parse(fs.readFileSync(path.join(root,"data/dashboard.json"),"utf8"));
+      const period=actual.default_period==="MIDWEEK"?"midweek":"complete";
+      if(watch.available && !(period==="midweek" && watch.midweek_fallback) &&
+         watch.dates[period]===actual.meta[period+"_snapshot_date"]){
+        const pending=watch[period].filter(r=>r.phase==="AWAITING_DATA" && !r.events?.length);
+        const labels=await page.locator("#overview tr[data-code]").evaluateAll(rows=>
+          Object.fromEntries(rows.map(r=>[r.dataset.code,r.cells[6].textContent])));
+        assert.deepEqual(pending.filter(r=>labels[r.code]!=="No Data").map(r=>r.code),[]);
+        console.log("Verified missing Exit observations",pending.length);
+      }
+      const audit=await page.evaluate(async()=>{
+        const home=document.querySelector("#overview");
+        const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+        const summary=()=>[...home.querySelectorAll("[data-industry]")].filter(b=>
+          /software.*infrastructure|oil.*midstream/i.test(b.dataset.industry))
+          .map(b=>[b.dataset.industry,...[...b.querySelectorAll(".metric")].map(m=>m.textContent)]);
+        const result={date:home.querySelector("#overview-date").innerText,industries:summary(),checked:0,errors:[],
+          coverage:home.querySelector("#overview-status").innerText,rows:home.querySelectorAll("tr[data-code]").length};
+        const visible=el=>el && el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<=innerHeight;
+        for(const group of home.querySelectorAll("[data-industry]")){
+          group.click();
+          for(const row of group.closest("section").querySelectorAll("tr[data-code]")){
+            if(!row.nextElementSibling?.matches(".industry-detail-row"))row.click();
+            const link=[...row.nextElementSibling.querySelectorAll("button")].find(b=>b.textContent.startsWith("Pool"));
+            if(!link)continue;
+            link.click();
+            await nextPaint();
+            const selected=document.querySelector("#app .review-table tr.selected");
+            const industry=document.querySelector("#app .mobile-detail-row .mobile-detail-industry")?.textContent;
+            const back=document.querySelector("#inspection-bar button");
+            if(selected?.dataset.code!==row.dataset.code || industry!==group.dataset.industry || !visible(back))
+              result.errors.push([row.dataset.code,selected?.dataset.code,industry,group.dataset.industry,visible(back)]);
+            result.checked++;
+            const returned=new Promise((resolve,reject)=>{
+              const timeout=setTimeout(()=>reject(Error("Overview return timed out")),5000);
+              window.addEventListener("hashchange",()=>{clearTimeout(timeout);resolve();},{once:true});
+            });
+            back.click();
+            await returned;
+          }
+          group.click();
+        }
+        return result;
+      });
+      console.log("Industry snapshot audit",JSON.stringify(audit));
+      assert.deepEqual(audit.errors,[]);
+      await page.close();
+    }
+    // A saved Pool view may contain the correct ticker but point to a different
+    // price. Follow the real overview link, not a synthetic filter click.
+    for (const width of [320,390,768,900,1360]) {
+      const page=await browser.newPage({viewport:{width,height:840}});
+      const snapshot=structuredClone(payload);
+      snapshot.views.midweek.rows=[{...dual,industry:"Old taxonomy",review_membership:"IN",review_data_available:true,
+        ibd_entry_status:"UNCONFIRMED",review_b_price:185,review_b_pct:2,
+        review_b_close:188.7,review_b_date:"2026-10-14",review_b_rule:"pivot"}];
+      await page.route("**/data/dashboard.json",r=>r.fulfill({json:snapshot}));
+      await page.route(rsUrl,r=>r.fulfill({json:softwareSnapshot(snapshot.views.midweek.rows,()=>[96,92,91,90],92)}));
+      await page.route("**/data/pullback_confirm.json",r=>r.fulfill({status:503}));
+      await page.route("**/data/pool_exit_watch.json",r=>r.fulfill({status:503}));
+      await page.goto("http://127.0.0.1:8765/");
+      await page.locator('#overview [data-industry="Software"]').click({timeout:7000});
+      await page.locator('#overview tr[data-code="DUAL"]').click();
+      await page.locator('#overview .industry-detail-row button').filter({hasText:"Actionable"}).click();
+      const selected=page.locator('.review-table tr.selected[data-code="DUAL"]');
+      await selected.waitFor({timeout:7000});
+      assert.equal(await selected.locator(".bp-status-line.is-active .status-text").innerText(),"ACTIONABLE");
+      assert.match(await page.locator(width<=760?".mobile-detail-row":".selected-strip").innerText(),/185/);
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+      const back=page.locator("#inspection-bar button");
+      const rect=await back.boundingBox();
+      assert.ok(rect && rect.y>=0 && rect.y+rect.height<=840);
+      assert.match(await page.locator("#inspection-bar").innerText(),/Software.*DUAL/);
+      assert.match(await page.locator(width<=760?".mobile-detail-row":".selected-strip").innerText(),/Software/);
+      if(width>=768)assert.ok(await page.locator("#app .status-label").evaluateAll(labels=>labels.length>0 &&
+        labels.every(node=>node.scrollWidth<=node.clientWidth+1)));
+      await back.click();
+      const homeRow=page.locator('#overview tr.selected[data-code="DUAL"]');
+      await homeRow.waitFor({timeout:6000});
+      assert.equal(await homeRow.getAttribute("aria-expanded"),"true");
+      assert.equal(await page.locator('#app [data-action="scope"][data-value="CHANGES"]').getAttribute("aria-pressed",{timeout:4000}),"true");
+      assert.equal(await selected.count(),0);
+      await page.goForward();
+      await selected.waitFor({timeout:6000});
+      await page.goBack();
+      await homeRow.waitFor({timeout:6000});
+      await page.close();
+    }
     for (const viewport of [
       { width: 1680, height: 960 }, { width: 1360, height: 900 },
       { width: 1200, height: 900 }, { width: 900, height: 900 }, { width: 800, height: 900 },
@@ -168,7 +263,7 @@ async function ready() {
           structure:{status:"EMPTY", rows:[], meta:{}}
         }});
       });
-      await page.goto("http://127.0.0.1:8765/", { waitUntil: "domcontentloaded" });
+      await page.goto("http://127.0.0.1:8765/#pool", { waitUntil: "domcontentloaded" });
       await page.locator(".review-section").waitFor();
       await page.waitForFunction(() => window.BFIndustryRS.status() === "ready");
       assert.equal(poolRequests, 1, "All Pool consumers must share one request");
@@ -325,18 +420,15 @@ async function ready() {
         const bounds = selector => button.querySelector(selector).getBoundingClientRect();
         const arrow = bounds(".industry-chevron");
         const name = bounds(".industry-name");
-        const chipRow = button.querySelector(".industry-top3");
         return {
           centerDelta: Math.abs((arrow.top + arrow.height / 2) - (name.top + name.height / 2)),
-          chipIndentDelta: Math.abs(chipRow.getBoundingClientRect().left + parseFloat(getComputedStyle(chipRow).paddingLeft) - name.left),
           arrowOffset: arrow.top - button.getBoundingClientRect().top,
         };
       });
       const closedAlignment = await alignment();
       assert(closedAlignment.centerDelta <= 1.5,
         `Collapsed Industry arrow/name must share a center line at ${viewport.width}px (delta=${closedAlignment.centerDelta})`);
-      assert(closedAlignment.chipIndentDelta <= 1.5,
-        `Collapsed Industry chips must align with name at ${viewport.width}px (delta=${closedAlignment.chipIndentDelta})`);
+      assert.equal(await toggle.locator(".industry-top3").count(),0);
       await toggle.click();
       assert.equal(await toggle.getAttribute("aria-expanded"), "true");
       const openAlignment = await alignment();
@@ -344,9 +436,8 @@ async function ready() {
         `Expanded Industry arrow/name must share a center line at ${viewport.width}px (delta=${openAlignment.centerDelta})`);
       assert(Math.abs(openAlignment.arrowOffset - closedAlignment.arrowOffset) <= 1,
         `Industry title must not jump when expanding at ${viewport.width}px`);
-      const industryPulse = page.locator("#app .industry-group-pulse").first();
-      assert((await industryPulse.innerText()).includes("Actionable"), "Industry shows verified actionable concentration");
-      assert((await industryPulse.innerText()).includes("Changed"), "Industry shows active review concentration");
+      assert.match(await toggle.getAttribute("title"),/Actionable · \d+ Changed/);
+      assert.equal(await page.locator("#app .sector-head button").count(),6);
       assert(await page.locator('#app .industry-stock-table tbody tr[data-code]').count() >= 2);
       // At <=760px all inactive BP status lines are CSS-hidden. The Industry
       // row must tag exactly one active source, otherwise dual-BP status
@@ -402,7 +493,7 @@ async function ready() {
       assert.equal(await page.locator("#app .industry-stock-table tbody tr.selected").getAttribute("data-code"), originalCode,
         "ArrowDown at the last visible ticker cannot deselect the row");
       await page.locator('[data-action="quick"][data-field="change"][data-value="ENTERED_BUY_ZONE"]').click();
-      assert((await page.locator("#app .industry-group-pulse").first().innerText()).includes("1 Vs Weekend"),
+      assert((await page.locator("#app .industry-group-toggle").first().getAttribute("title")).includes("1 Vs Weekend"),
         "What Changed industry concentration must match the cumulative Weekend quick group");
       const quickA = page.locator('#app .industry-stock-table tbody tr[data-code="AWEEK"] td').first();
       assert((await quickA.count()) === 1);
@@ -505,7 +596,7 @@ async function ready() {
         assert(dims.height<=53 && dims.bottom>=0 && dims.bottom<=20, JSON.stringify(dims));
         assert(dims.padding>=dims.height+dims.bottom && dims.scrollWidth<=dims.width+1, JSON.stringify(dims));
       };
-      await page.goto("http://127.0.0.1:8765/");
+      await page.goto("http://127.0.0.1:8765/#pool");
       await page.locator(".error-card").waitFor();
       assert.equal(rsRequests,0,"No RS request on failed Pool prerequisite");
       await assertDock();
@@ -678,7 +769,7 @@ async function ready() {
       rsRequests++; await rsGate;
       return route.fulfill({json: softwareSnapshot(longPayload.views.midweek.rows, () => [95,90,85,80], 95)});
     });
-    await page.goto("http://127.0.0.1:8765/");
+    await page.goto("http://127.0.0.1:8765/#pool");
     await page.locator(".review-section").waitFor();
     const scrollToEnd = async selector => {
       await page.locator(selector).evaluate(el=>{el.scrollTop=el.scrollHeight;});

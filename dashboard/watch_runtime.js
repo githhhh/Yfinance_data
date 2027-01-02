@@ -160,7 +160,10 @@ function updateStructureIndustrySelection(){
 function renderStructureIndustry(){
  const groups=views.groupRows(structureRows);
  const html=views.industryHtml({groups,expanded:structureViewState.expandedIndustries,
-  columns:["CODE","RS","STATE / EVENT","VS"],
+  columns:["股票","相对强度","结构状态","距上沿"],
+  values:r=>[r.code,views.stockRS(r.code),structureLabels[r.state],num(r.vs_ceiling_pct)],
+  metrics:[["股票数",g=>g.rows.length],["临近突破",g=>g.rows.filter(r=>r.state==="AWAITING_BREAKOUT"&&r.default_visible).length],
+    ["等待入池",g=>g.rows.filter(r=>r.state==="AWAITING_POOL_ENTRY").length]],
   rowHtml:r=>'<tr data-code="'+esc(r.code)+'"><td class="industry-code">'+esc(r.code)+'</td><td>'+esc(views.rsText(views.stockRS(r.code)))+'</td><td title="'+esc(structureLabels[r.state])+'">'+esc(structureLabels[r.state])+(r.gap_weeks?' *':'')+'</td><td>'+esc(pct(r.vs_ceiling_pct))+'</td></tr>',
   ...views.referencePresentation(structureRows.length>0),label:"Structure industries"});
  views.replaceIndustry(structureView,html,structureViewState,code=>{
@@ -256,8 +259,10 @@ function renderExitIndustry(){
  const groups=views.groupRows(currentRows);
  const w=week(data.dates[$("period").value]);
  const html=views.industryHtml({groups,expanded:exitViewState.expandedIndustries,
-  columns:["CODE","RS","OBSERVATION","VS OLD"],
-  metricsHtml:g=>'<span class="industry-group-count">'+g.rows.length+(g.rows.length===1?" cycle":" cycles")+'</span>',
+  columns:["股票","相对强度","观察状态","距旧上沿"],
+  values:r=>[r.code,views.stockRS(r.code),pathLabel(r,w),num(r.vs_original_pct)],
+  metrics:[["观察周期",g=>g.rows.length],["回撤确认",g=>g.rows.filter(r=>focusEvent(r,"PENDING_CONFIRMED",w)).length],
+    ["收复上沿",g=>g.rows.filter(r=>focusEvent(r,"CEILING_RECLAIMED",w)).length]],
   rowHtml:r=>'<tr data-code="'+esc(r.code)+'"><td class="industry-code">'+esc(r.code)+'</td><td>'+esc(views.rsText(views.stockRS(r.code)))+'</td><td title="'+esc(pathLabel(r,w))+'">'+esc(pathLabel(r,w))+'</td><td>'+esc(pct(r.vs_original_pct))+'</td></tr>',
   ...views.referencePresentation(currentRows.length>0),label:"Exit Watch industries"});
  views.replaceIndustry(exitView,html,exitViewState,code=>{
@@ -309,6 +314,59 @@ $("app").addEventListener("bf-rs-updated",function(){
   renderStructureIndustry();
  }
 });
+// Industry sort memory is keyed by the expansion set. Keep both private
+// for the duration of a visit, including when switching to Industry.
+function temporaryView(state) {
+ const saved={...state};
+ state.expandedIndustries=new Set(state.expandedIndustries);
+ state.viewScroll={STOCK:0,INDUSTRY:0};
+ return ()=>Object.assign(state,saved);
+}
+exitView.addEventListener("bf-inspect",({detail})=>{
+ const restore=temporaryView(exitViewState);
+ const prior={sorts:{...exitSorts},period:$("period").value,reason:$("reason").value,eventFilter,selectedCode,
+  view:exitViewState.view,industry:{...exitIndustrySelected}};
+ detail.restoreOnLeave(()=>{
+  restore();
+  Object.assign(exitSorts,prior.sorts);
+  $("period").value=prior.period;
+  $("reason").value=prior.reason;
+  eventFilter=prior.eventFilter;
+  selectedCode=prior.selectedCode;
+  Object.assign(exitIndustrySelected,prior.industry);
+  exitViewState.view=prior.view;
+  views.applyView(exitView,exitViewState);
+  rerender();
+ });
+ $("period").value=detail.mid?"midweek":"complete";
+ $("reason").value="ALL";
+ eventFilter=null;
+ exitViewState.view="STOCK";
+ views.applyView(exitView,exitViewState);
+ selectedCode=detail.code;
+ rerender();
+});
+structureView.addEventListener("bf-inspect",({detail})=>{
+ const restore=temporaryView(structureViewState);
+ const prior={structureSort,filter:$("structure-state").value,view:structureViewState.view,
+  structureSelected,structureIndustrySelected};
+ detail.restoreOnLeave(()=>{
+  restore();
+  structureSort=prior.structureSort;
+  $("structure-state").value=prior.filter;
+  structureViewState.view=prior.view;
+  structureSelected=prior.structureSelected;
+  structureIndustrySelected=prior.structureIndustrySelected;
+  views.applyView(structureView,structureViewState);
+  renderStructure();
+ });
+ $("structure-state").value="DEFAULT";
+ structureViewState.view="STOCK";
+ views.applyView(structureView,structureViewState);
+ structureSelected=detail.code;
+ renderStructure();
+});
+window.BFWatchFacts={week,focusEvent,pathLabel,structureLabels};
 // Both Watch views consume the same payload. Their controls and selection
 // remain mounted; navigation never invokes either renderer.
 window.BFDashboardData.initializeOnShow([exitView,structureView], async function(){

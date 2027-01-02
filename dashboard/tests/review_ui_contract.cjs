@@ -22,7 +22,7 @@ const hooked = script.replace(marker, `
   data = __fixture;
   state = initialState();
   globalThis.__reviewAudit = {
-    getState: () => state, displayStatus, displayChange, reviewUsesB,
+    getState: () => state, alignPoolInspection, displayStatus, displayChange, reviewUsesB,
     reviewReferencePrice, reviewDistance, selectedHtml, mobileDetailHtml, changeLines, statusCardsHtml,
     filterRows, filterCounts, tableHtml, industryHtml, headerHtml, bounds, sortRows,
   };
@@ -574,3 +574,19 @@ assert.equal(secondary.rsDisplay("A"),"98");
 assert.equal(secondary.rsDisplay("B"),"—");
 assert.doesNotThrow(()=>secondary.refreshReferenceInfo({querySelector:()=>({})}));
 console.log("Secondary table numeric/default/missing-value contract passed");
+
+{
+  // Same code, wrong price: a saved Weekend context must not swallow B.
+  const row={...entry("AB"),ibd_entry_status:"UNCONFIRMED",
+    review_b_status:"ACTIONABLE",review_b_entry_valid:true};
+  Object.assign(state,{period:"MIDWEEK",scope:"ALL_SIGNALS",status:"ALL",change:"ALL",newBuyPoint:"ALL"});
+  fixture.meta.midweek_baseline_available=true;
+  fixture.views.midweek.rows=[row];
+  assert.equal(app.reviewReferencePrice(row),170);
+  app.alignPoolInspection({code:"AB",poolStatus:"ACTIONABLE"});
+  assert.equal(app.displayStatus(row),"ACTIONABLE");
+  assert.equal(app.reviewReferencePrice(row),185);
+  app.alignPoolInspection({code:"AB",poolStatus:"UNCONFIRMED"});
+  assert.equal(app.reviewReferencePrice(row),170);
+  assert.equal(app.displayStatus(row),"UNCONFIRMED");
+}

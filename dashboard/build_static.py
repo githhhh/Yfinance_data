@@ -41,6 +41,7 @@ STATIC_ASSETS = (
     "app.js",
     "dashboard_data.js",
     "navigation_runtime.js",
+    "industry_overview.js",
     "navigation.css",
     "review_views.js",
     "secondary_table.js",
@@ -665,10 +666,6 @@ def build_site(
         json.dumps(rs_reference, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",
     )
-    (data_dir / "dashboard.json").write_text(
-        json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-        encoding="utf-8",
-    )
     # Independent Watch payload; never disturb the original dashboard.json.
     watch_payload = build_watch_payload(PROJECT_ROOT)
     from bf_structure_watch_store import load_structure_watch
@@ -685,6 +682,17 @@ def build_site(
     if Path(complete_path).resolve() == (PROJECT_ROOT / POOLS["complete"]).resolve():
         enrich(PROJECT_ROOT, pullback_payload,
                include_midweek=Path(midweek_path).resolve() == (PROJECT_ROOT / POOLS["midweek"]).resolve())
+        if Path(midweek_path).resolve() == (PROJECT_ROOT / POOLS["midweek"]).resolve():
+            from dashboard.services.industry_snapshot import build_industry
+            try:
+                payload["industry"] = build_industry(
+                    PROJECT_ROOT, payload, pullback_payload, watch_payload, rs_reference)
+            except Exception as exc:
+                print(f"Industry baseline unavailable: {type(exc).__name__}", file=sys.stderr)
+    (data_dir / "dashboard.json").write_text(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
     (data_dir / "pullback_confirm.json").write_text(
         json.dumps(pullback_payload, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",

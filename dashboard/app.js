@@ -777,15 +777,21 @@
         )
       )).length;
       return group;
-    });
+    },window.BFIndustryRS?.cohort);
   }
 
   function reviewIndustry(row) {
-    if (state?.view === "INDUSTRY") return window.BFIndustryRS?.industryForCode(row.code) || "Unclassified";
-    return row.industry;
+    const rs=window.BFIndustryRS;
+    return (rs?.cohort ?? rs)?.industryForCode?.(row.code) || "Unclassified";
   }
 
   function industryStockRows(rows) {
+    // Copy in the same order shown after parent and independent child sorts.
+    const visibleOrder = app.querySelectorAll("[data-industry-list] tr[data-code]");
+    if (visibleOrder.length===rows.length) {
+      const byCode = new Map(rows.map(row=>[row.code,row]));
+      return Array.from(visibleOrder,el=>byCode.get(el.dataset.code));
+    }
     return industryGroups(rows).flatMap((group) => group.rows);
   }
 
@@ -813,9 +819,12 @@
       return main + detail;
     };
     return views.industryHtml({
-      groups, expanded:state.expandedIndustries, columns:["CODE","RS","STATUS","VS REF"],
-      rowHtml:codeRow, metricsHtml:group => views.countHtml(group)
-        + `<span class="industry-group-pulse">${group.actionable} Actionable · ${group.changed} ${changedLabel}</span>`,
+      groups, expanded:state.expandedIndustries, columns:["股票","相对强度","突破状态","距参考价"],
+      rowHtml:codeRow, scope:"pool",
+      summary:g=>g.actionable+" Actionable · "+g.changed+" "+changedLabel,
+      values:r=>[r.code,views.stockRS(r.code),displayStatus(r),num(reviewDistance(r))],
+      metrics:[["股票数",g=>g.rows.length],["临近突破",g=>g.rows.filter(isNearBreakout).length],
+        ["可操作",g=>g.actionable], [changedLabel==="Changed"?"有变化":"较周末变化",g=>g.changed]],
       ...views.referencePresentation(rows.length>0),
     });
   }
@@ -913,7 +922,7 @@
       ? "N/A"
       : `${currentRs} <small>1M ${num(row.rs_1m_percentile) ?? "N/A"} · 3M ${num(row.rs_3m_percentile) ?? "N/A"} · 6M ${num(row.rs_6m_percentile) ?? "N/A"}</small>`;
     return `<div class="selected-strip" aria-label="Selected overview for ${esc(row.code)}">
-      <div class="selected-cell selected-identity"><div class="selected-key">Selected Overview</div><div class="selected-value selected-code">${esc(row.code)}</div><div class="selected-industry" title="${esc(text(reviewIndustry(row)))}">${esc(text(reviewIndustry(row), "Industry N/A"))}</div><div class="selected-reference">${referenceNote}${asOf}</div>${pathNote}${bNote}</div>
+      <div class="selected-cell selected-identity"><div class="selected-key">Selected Overview</div><div class="selected-value selected-code">${esc(row.code)}</div><div class="selected-industry" title="${esc(row.industry ? "Pool 原始分类 · "+row.industry : reviewIndustry(row))}">${esc(text(reviewIndustry(row), "Industry N/A"))}</div><div class="selected-reference">${referenceNote}${asOf}</div>${pathNote}${bNote}</div>
       <div class="selected-cell selected-eps"><div class="selected-key">EPS YoY</div><div class="selected-value">${fmt(facts.eps_yoy_growth, "pct1")}</div></div>
       <div class="selected-cell selected-base"><div class="selected-key">Base</div><div class="selected-value">${baseValue}</div><div class="selected-hint selected-structure-compact">${baseContext || "Depth · Duration"}</div><div class="selected-structure-mobile">${baseMobileLines || "<div>Depth · Duration</div>"}</div></div>
       <div class="selected-cell selected-high"><div class="selected-key">To 52W High</div><div class="selected-value">${fmt(facts.dist_to_52w_high_pct, "pct1")}</div></div>
@@ -1204,6 +1213,8 @@
     const rows = sortRows(filterRows(rowsForPeriod())).rows;
     views.replaceIndustry(app,industryHtml(rows),state,
       code=>selectIndustryCode(rows,code),()=>state.industrySelected[state.period]);
+    if (state.view==="INDUSTRY") renderIndustrySelection(rows);
+    else if (state.selected[state.period]) renderSelection(rows);
   }
 
   function render() {
@@ -1401,5 +1412,38 @@
     if (industryRefreshPending) refreshIndustryReference();
     syncSelectionLayout();
   });
+  function alignPoolInspection(detail) {
+    const rows = rowsForPeriod();
+    const visible = filterRows(rows).find(row=>row.code===detail.code);
+    if (visible && displayStatus(visible)===detail.poolStatus &&
+        (detail.reference!=="A" || !reviewUsesB(visible))) return;
+    // Use the existing status filter to resolve the intended A/B reference.
+    // Never synthesize an entry or leave contradictory quick filters active.
+    Object.assign(state,defaultPeriodContext(state.period),{scope:"ALL_SIGNALS"});
+    const row = rows.find(r=>r.code===detail.code);
+    if (row && detail.poolStatus && displayStatus(row)!==detail.poolStatus &&
+        filterRows([row],"status").length) {
+      state.status=detail.poolStatus;
+      if (!filterRows([row]).length) state.status="ALL";
+    }
+  }
+
+  app.addEventListener("bf-inspect", ({detail}) => {
+    if (!data || !state) return;
+    const prior = state;
+    state = structuredClone(prior);
+    detail.restoreOnLeave(()=>{
+      state=prior;
+      render();
+    });
+    savePeriodContext();
+    restorePeriodContext(detail.mid ? "MIDWEEK" : "WEEKEND");
+    alignPoolInspection(detail);
+    state.view="STOCK";
+    state.selected[state.period]=detail.code;
+    render();
+  });
+  // Shared, filter-independent facts for the cross-view summary.
+  window.BFPoolFacts = {isNearBreakout,isSignalActive,contextStatus,contextDistance,bool};
   window.BFDashboardData.initializeOnShow([app], boot, showBootError);
 })();

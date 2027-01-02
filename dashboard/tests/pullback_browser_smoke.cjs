@@ -49,6 +49,124 @@ async function main(){
   const executablePath=process.env.CHROMIUM_EXECUTABLE||["/usr/bin/google-chrome","/usr/bin/chromium","/usr/bin/chromium-browser"].find(fs.existsSync);
   const browser=await chromium.launch(executablePath?{executablePath,headless:true,args:["--no-sandbox"]}:{channel:"chrome",headless:true});
   try{
+    // Start from an unqualified URL, group frozen facts by reference industry,
+    // and verify that a later visit to Pullback still initializes from cache.
+    for (const width of [320,390,768,1024,1360]) {
+      const page=await browser.newPage({viewport:{width,height:820},hasTouch:width<=760,isMobile:width<=760});
+      const errors=[];
+      page.on("pageerror",e=>errors.push(e.message));
+      const snapshot={default_period:"MIDWEEK",meta:{midweek_available:true,midweek_baseline_available:true,midweek_snapshot_date:"2026-12-10"},
+        views:{weekend:{rows:[]},midweek:{rows:[
+          {code:"MGNI",signal:true,review_data_available:false,review_b_active:true,review_b_status:"ACTIONABLE",review_b_entry_valid:true},
+          {code:"U",bf_watch_active:true},{code:"PANW",signal:true,review_b_active:true,review_b_status:"UNCONFIRMED"},
+          {code:"TENB",signal:false},{code:"NEW",signal:true,review_a_active:true,ibd_entry_status:"UNCONFIRMED"}
+        ]}},ui:{flow_meta:{},status_meta:{},setup_options:[]}};
+      snapshot.meta.complete_snapshot_date="2026-12-04";
+      snapshot.industry={start:"2026-12-04",end:"2026-12-10",base:["MGNI","U","PANW","FROG"],
+        current:["MGNI","U","PANW","TENB","NEW"],industries:{},issues:[],
+        wtd:{MGNI:4,U:-2,FROG:0,TENB:90,NEW:80}};
+      await page.route(rsUrl,r=>r.fulfill({json:reference}));
+      await page.route("**/data/dashboard.json",r=>r.fulfill({json:snapshot}));
+      let attempts=0;
+      await page.route("**/data/pullback_confirm.json",r=>r.fulfill(
+        width===390 && ++attempts===1 ? {status:503} : {json:fixture}));
+      await page.route("**/data/pool_exit_watch.json",r=>r.fulfill({json:{dates:{},available:false,complete:[],midweek:[],
+        structure:{status:"AVAILABLE",meta:{snapshot_date:"2026-12-10"},rows:["U","S1"].map(code=>({code,default_visible:true,state:"AWAITING_BREAKOUT"}))}}}));
+      await page.goto(url);
+      const home=page.locator("#overview");
+      const toggle=home.locator('[data-industry="Software"]');
+      await toggle.waitFor({timeout:6000});
+      assert.equal(await home.locator("[data-summary],input").count(),0);
+      if(width===390){
+        assert.match(await home.innerText(),/Unavailable.*Weekly/);
+        await page.locator("#view-pullback").click();
+        await page.locator('#pullback-view [data-industry="Software"]').waitFor({timeout:6000});
+        await page.locator("#view-industry").click();
+        await home.waitFor({state:"visible"});
+        await page.waitForFunction(()=>!document.getElementById("overview-status").innerText.includes("Weekly"));
+        assert.equal(attempts,2);
+      }
+      const headers=home.locator(".sector-head button");
+      assert.deepEqual(await headers.allTextContents(),["Industry","RS","Stocks","Near","Unconfirmed","Actionable","Daily","Weekly","Recovery","WTD","Up"]);
+      await home.locator("#overview-help").click();
+      assert.match(await home.locator("#overview-guide").innerText(),/中位数/);
+      await home.locator("#overview-help").click();
+      assert.deepEqual(await toggle.locator(".metric").allTextContents(),["RS 85","26","1","1","1","—","1","—","0.00%","1/3*"]);
+      await toggle.click();
+      const aligned=await home.evaluate(el=>{
+        const boxes=selector=>[...el.querySelectorAll(selector)].map(n=>n.getBoundingClientRect());
+        const aligned=(a,b)=>a.length===b.length && a.every((rect,i)=>
+          rect.width>0 && Math.abs(rect.left-b[i].left)<2 && Math.abs(rect.right-b[i].right)<2);
+        return aligned(boxes(".sector-head > div"),boxes('.industry-group-toggle[aria-expanded="true"] > span')) &&
+          aligned(boxes(".industry-group-body:not([hidden]) th"),
+            boxes(".industry-group-body:not([hidden]) tbody tr:first-child > td"));
+      });
+      assert.ok(aligned,"Industry column alignment at "+width);
+      const table=home.locator(".industry-group-body:not([hidden]) table");
+      const first=()=>table.locator("tr[data-code]").first().getAttribute("data-code");
+      assert.equal(await first(),"U");
+      assert.equal(await table.locator("tr[data-code]").count(),26);
+      assert.match(await table.locator('tr[data-code="FROG"]').innerText(),/Base/);
+      assert.match(await table.locator('tr[data-code="TENB"]').innerText(),/New/);
+      await table.locator("th button").last().click();
+      assert.equal(await first(),"TENB");
+      await headers.last().click();
+      assert.equal(await home.locator(".industry-group-toggle").first().getAttribute("data-industry"),"Software");
+      await headers.nth(5).click();
+      assert.equal(await home.locator(".industry-group-toggle").first().getAttribute("data-industry"),"Software");
+      assert.equal(await first(),"TENB");
+      await table.locator('tr[data-code="MGNI"]').click();
+      assert.match(await table.locator(".industry-detail-row").innerText(),/Weekend price unavailable/);
+      assert.equal(await table.locator('tr[data-code="MGNI"] td').nth(5).textContent(),"Confirm");
+      assert.ok(await home.evaluate(el=>[el,...el.querySelectorAll(".industry-list,.sector-grid,.industry-group-toggle,table")].every(n=>n.scrollWidth<=n.clientWidth+1)));
+      await table.locator(".industry-detail-row button").filter({hasText:"Weekly"}).click();
+      await page.locator('#pullback-view [data-view-stock] tr[data-code="MGNI"]').waitFor({timeout:6000});
+      await page.goBack();
+      await home.waitFor({state:"visible",timeout:6000});
+      assert.equal(await page.locator("#pullback-view [data-view-stock] tr.selected").count(),0);
+      assert.equal(await page.locator("#pullback-view [data-view-stock]").evaluate(el=>el.hidden),true);
+      assert.equal(await first(),"TENB");
+      assert.equal(await table.locator("tr.selected").getAttribute("data-code"),"MGNI");
+      await toggle.click();
+      assert.equal(await home.locator(".industry-detail-row").count(),0);
+      await toggle.click();
+      assert.equal(await table.locator("tr.selected").count(),0);
+      await table.locator('tr[data-code="U"]').click();
+      await table.locator(".industry-detail-row button").filter({hasText:"Structure"}).click();
+      const structure=page.locator("#structure-view");
+      await structure.locator('th[data-secondary-sort="rs"] button').click();
+      await structure.locator('[data-action="toggle-view"]').click();
+      await structure.locator('[data-industry="Software"]').click();
+      await structure.locator('.sector-head button').first().click();
+      await page.locator("#inspection-bar button").click();
+      await home.waitFor({state:"visible",timeout:6000});
+      assert.equal(await structure.locator('[data-industry="Software"]').getAttribute("aria-expanded"),"false");
+      assert.equal(await structure.locator('.sector-head > div').nth(1).getAttribute("aria-sort"),"descending");
+      assert.equal(await structure.locator('th[data-secondary-sort="rs"]').getAttribute("aria-sort"),"none");
+      snapshot.default_period="WEEKEND";
+      await page.route("**/data/pool_exit_watch.json",r=>r.fulfill({json:{
+        available:true,dates:{complete:"2026-12-04"},midweek:[],
+        complete:[{code:"U",phase:"AWAITING_DATA"},{code:"MGNI",phase:"OBSERVING"},
+          {code:"PANW",phase:"RETURNED"},{code:"TENB",phase:"TREND_ENDED"}]
+      }}));
+      snapshot.views.weekend.rows=[{code:"U",signal:false}];
+      snapshot.industry={start:"2026-12-04",end:"2026-12-04",base:["U"],current:["U"],
+        industries:{U:"Frozen Software"},issues:[],wtd:{}};
+      await page.reload();
+      await home.locator('[data-industry="Frozen Software"]').click({timeout:6000});
+      assert.match(await home.locator("#overview-status").innerText(),/Exit · No Data 1\/3/);
+      const exitCell=code=>home.locator('tr[data-code="'+code+'"] td').nth(6).textContent();
+      assert.equal(await exitCell("U"),"No Data");
+      assert.equal(await exitCell("MGNI"),"Watching");
+      assert.equal(await exitCell("PANW"),"Returned");
+      assert.equal(await headers.count(),9);
+      assert.equal(await home.locator(".industry-group-body:not([hidden]) th").count(),8);
+      assert.doesNotMatch(await home.innerText(),/Midweek|WTD/);
+      assert.match(await home.innerText(),/Complete.*Dec 4, 2026/);
+      assert.deepEqual(errors,[]);
+      await page.close();
+    }
+
     // The previous flex-wrap moved Help to a different line as counts changed.
     const mobile=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true});
     await mobile.route(rsUrl,route=>route.fulfill({json:reference}));
@@ -106,18 +224,18 @@ async function main(){
       // No external response yet: the original snapshot industries and facts
       // must already be available, including in the Stock view.
       const snapshotSoftware=group("Packaged Software");
-      await snapshotSoftware.locator("button").waitFor();
+      await snapshotSoftware.locator(".industry-group-toggle").waitFor();
       assert.deepEqual(await groupOrder(),["Major Banks","Medical Equipment","Packaged Software"]);
       assert.deepEqual(await snapshotSoftware.locator(".pullback-metric").allTextContents(),["Pending 23","Confirm 2 → 1"]);
       assert.ok((await panel.locator("[data-secondary-rs-info]").textContent()).includes("Snapshot industries"));
-      await snapshotSoftware.locator("button").click();
+      await snapshotSoftware.locator(".industry-group-toggle").click();
       assert.deepEqual(await codes(snapshotSoftware),["MGNI","U"]);
       assert.equal(await snapshotSoftware.locator(".industry-group-rs").textContent(),"RS N/A");
       await panel.locator('[data-action="toggle-view"]').click();
       assert.equal(await panel.locator('[data-view-stock] tr[data-code="MGNI"] td:last-child').textContent(),"Packaged Software");
       await panel.locator('[data-action="toggle-view"]').click();
       releaseRS();
-      await software.locator("button").waitFor();
+      await software.locator(".industry-group-toggle").waitFor();
       assert.ok(!(await panel.locator("[data-secondary-rs-info]").textContent()).includes("Snapshot industries"));
       assert.equal(poolRequests,0);
       assert.deepEqual(await groupOrder(),["Banks","Software","Medical Specialties"]);
@@ -127,12 +245,12 @@ async function main(){
       assert.equal(await panel.locator("[data-pullback-date]").textContent(),"2026-12-09 → 2026-12-10 · Pending baseline 2026-12-04");
       await allPending.click();
       assert.deepEqual(await groupOrder(),["Semiconductors","Banks","Software","Medical Specialties"]);
-      await waitingGroup.locator("button").click();
+      await waitingGroup.locator(".industry-group-toggle").click();
       assert.deepEqual(await codes(waitingGroup),["S1","S2","S3"]);
       await panel.locator("[data-status=confirm]").click();
-      await software.locator("button").click();
+      await software.locator(".industry-group-toggle").click();
       assert.deepEqual(await codes(software),["U","MGNI"]);
-      assert.equal(await software.locator("th button").count(),0);
+      assert.ok(await software.locator("th button").count() >= 3);
       await software.locator('tr[data-code="MGNI"]').click();
       if (width === 1360) await assertDesktopListHeight(page,"#pullback-view [data-industry-list]");
       if (width === 390) assert(await panel.locator("[data-industry-list]").evaluate(el =>
@@ -163,7 +281,7 @@ async function main(){
       assert.deepEqual(await codes(stock),["U","MGNI","NEW","OLD","TEST"]);
       await toggle.click();
       assert.equal(await panel.locator("[data-pullback-reset]").count(),0);
-      assert.equal(await software.locator("button").getAttribute("aria-expanded"),"true");
+      assert.equal(await software.locator(".industry-group-toggle").getAttribute("aria-expanded"),"true");
       assert.equal(await software.locator('tr[data-code="MGNI"]').getAttribute("aria-selected"),"true");
       await toggle.click();
       assert.deepEqual(await codes(stock),["U","MGNI","NEW","OLD","TEST"]);
@@ -175,17 +293,17 @@ async function main(){
       }
       assert.equal(rsRequests,1);
       assert.equal(await allPending.getAttribute("aria-pressed"),"false");
-      assert.equal(await software.locator("button").getAttribute("aria-expanded"),"true");
+      assert.equal(await software.locator(".industry-group-toggle").getAttribute("aria-expanded"),"true");
 
       assert.equal(await waitingGroup.count(),0);
       await period.selectOption("complete");
       assert.equal(await software.locator(".pullback-metric").last().textContent(),"Confirm 1 → 2");
       await panel.locator("[data-status=confirm]").click();
-      await software.locator("button").click();
+      await software.locator(".industry-group-toggle").click();
       assert.deepEqual(await codes(software),["PANW","TENB","FROG"]);
       assert.equal(await software.locator('tr[data-code="FROG"] td:nth-child(2)').textContent(),"N/A");
       await period.selectOption("midweek");
-      assert.equal(await software.locator("button").getAttribute("aria-expanded"),"true");
+      assert.equal(await software.locator(".industry-group-toggle").getAttribute("aria-expanded"),"true");
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
       assert.deepEqual(errors,[]);
       await page.close();
@@ -263,11 +381,19 @@ async function main(){
       assert.equal(await row.locator(".pb-to_trigger").textContent(),"-1.32%");
       assert.equal(await detail.textContent(),"");
       await row.click();
-      assert.equal((await detail.innerText()).includes("To trigger -1.32%"),width<=760);
+      assert.equal((await detail.innerText()).includes("RS 52W HIGH"),width<=760);
+      assert.ok(await row.locator(".pb-to_trigger").isVisible());
+      assert.equal(await row.locator(".pb-line").isVisible(),width>760);
+      assert.ok(await panel.locator("[data-secondary-sort=to_trigger] button").isVisible());
       assert.doesNotMatch(await detail.innerText(),/Peak Close/);
       await panel.locator('[data-action="toggle-view"]').click();
       await panel.locator(".industry-group-toggle").click();
       const industryRow=panel.locator('.industry-stock-table tr[data-code="LSCC"]');
+      assert.ok(await industryRow.locator(".pb-to_trigger").isVisible());
+      const distanceHeader=panel.locator(".industry-stock-table th:last-child button");
+      await distanceHeader.click();
+      assert.equal(await distanceHeader.locator("..").getAttribute("aria-sort"),"descending");
+      assert.ok(await industryRow.evaluate(row=>row.scrollWidth<=row.clientWidth+1));
       const industryTop=await industryRow.evaluate(el=>el.getBoundingClientRect().top);
       await industryRow.click();
       assert.doesNotMatch(await detail.innerText(),/Semis/);
@@ -287,6 +413,28 @@ async function main(){
       await panel.locator("[data-pullback-period]").selectOption("complete");
       await panel.getByText("Daily unavailable",{exact:true}).waitFor();
       assert.equal(await panel.locator("tr[data-code]").count(),0);
+      // One symbol can have a confirmation this week and a separate pending setup.
+      await page.route("**/data/dashboard.json",r=>r.fulfill({json:{
+        default_period:"MIDWEEK",meta:{midweek_available:true,midweek_snapshot_date:"2026-12-10"},
+        views:{weekend:{rows:[]},midweek:{rows:[]}},ui:{flow_meta:{},status_meta:{},setup_options:[]}
+      }}));
+      await page.route("**/data/pool_exit_watch.json",r=>r.fulfill({status:503}));
+      await page.goto(url+"#industry");
+      const home=page.locator("#overview");
+
+      await home.locator(".industry-group-toggle").click();
+      assert.equal(await home.locator("tr[data-code]").count(),1);
+      await home.locator("tr[data-code]").click();
+      const actions=home.locator(".industry-detail-row button");
+      assert.equal(await actions.count(),2);
+      await actions.filter({hasText:"Pending"}).click();
+      await row.waitFor();
+      assert.equal(await panel.locator("[data-status=pending]").getAttribute("aria-pressed"),"true");
+      assert.equal(await row.getAttribute("aria-selected"),"true");
+      await page.goBack();
+      await home.waitFor({state:"visible",timeout:6000});
+      assert.equal(await panel.locator("[data-pullback-period]").inputValue(),"complete");
+      assert.equal(await panel.locator("[data-view-stock]").evaluate(el=>el.hidden),true);
       assert.deepEqual(errors,[]);
       await page.close();
     }

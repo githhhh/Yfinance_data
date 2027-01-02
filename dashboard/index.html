@@ -62,6 +62,11 @@
       }
     }
 
+    @media (760px < width <= 1120px) {
+      .review-entry-grid.status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .review-stage-status .status-card { gap:6px; padding:8px; overflow-wrap:anywhere; }
+    }
+
     @media (width <= 760px) {
       .review-stage-status { grid-template-columns: 1fr; }
       .review-entry-grid.status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -79,6 +84,20 @@
   </style>
 </head>
 <body>
+  <div id="inspection-bar" hidden>
+    <button type="button">← Industry</button>
+    <span></span>
+  </div>
+  <section id="overview" class="watch-layout" data-dashboard-view="industry" hidden>
+    <header class="overview-heading">
+      <h1>Industry</h1>
+      <p id="overview-date" role="status">Loading snapshots…</p>
+      <button type="button" id="overview-help" aria-expanded="false" aria-controls="overview-guide" aria-label="Column guide">?</button>
+    </header>
+    <div id="overview-guide" hidden></div>
+    <div id="overview-status" role="status"></div>
+    <div class="industry-list" data-industry-list></div>
+  </section>
   <main id="app" class="app-shell" data-dashboard-view="pool" hidden aria-live="polite">
     <section class="boot-card">
       <div class="boot-mark"></div>
@@ -153,7 +172,10 @@
   <nav class="dashboard-dock" aria-label="Dashboard views">
     <button type="button" class="dock-handle" aria-label="Show navigation" aria-expanded="false" aria-controls="dock-items"><span></span></button>
     <div id="dock-items" class="dock-items">
-      <button type="button" id="view-pool" data-dock-view="pool" aria-pressed="true">
+      <button type="button" id="view-industry" data-dock-view="industry" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M5 16V9h3v7zm6 0V4h3v12zm6 0v-5h3v5z"/></svg><span>Industry</span>
+      </button>
+      <button type="button" id="view-pool" data-dock-view="pool" aria-pressed="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Pool</span>
       </button>
       <button type="button" id="view-pullback" data-dock-view="pullback" aria-pressed="false">
@@ -178,5 +200,6 @@
   <script src="./rs_runtime.js" defer></script>
   <script src="./table_enhancements.js" defer></script>
   <script src="./interaction_runtime.js" defer></script>
+  <script src="./industry_overview.js" defer></script>
 </body>
 </html>

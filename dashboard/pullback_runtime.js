@@ -11,7 +11,7 @@
   let frame="weekly", status="confirm", syncSort;
   const modes = {daily:"STOCK",weekly:"INDUSTRY"};
   const statuses = {daily:"confirm",weekly:"confirm"};
-  const prefsByKey = new Map();
+  let prefsByKey = new Map();
   const key = () => [frame,period.value,status].join("/");
   function active(){
     if(!prefsByKey.has(key()))prefsByKey.set(key(),{
@@ -44,8 +44,7 @@
     if (group.previous_count !== null && (period.value === "complete" || group.previous_count !== group.count))
       confirm=group.previous_count+" → "+group.count;
     else if (group.added && group.removed) confirm+=" · +"+group.added+" −"+group.removed;
-    return '<span class="industry-group-count pullback-metric">Pending <strong>'+group.pending_count
-      +'</strong></span><span class="industry-group-count pullback-metric">Confirm <strong>'+esc(confirm)+'</strong></span>';
+    return '<span class="pullback-metric"><span class="metric-prefix">Confirm </span>'+esc(confirm)+'</span>';
   }
   function selectedStock(code) {
     active().stock=code;
@@ -84,6 +83,9 @@
   const detail = panel.querySelector("[data-pb-detail]");
   const shortDate = date => date.slice(5).replace("-","/");
   let details = new Map();
+  function lineText(line) {
+    return !line?"—":line.age===0?"HIGH":pct(line.distance)+(line.age?" · "+line.age+"D":"");
+  }
   function showDetail() {
     const stock = state.view==="STOCK";
     const code = stock ? active().stock : active().industry;
@@ -107,7 +109,8 @@
     add("rise","Rise "+shortDate(f.start_date)+" → "+shortDate(f.high_date),dates);
     if (f.peak_date!==f.high_date) add("peak","Peak Close "+shortDate(f.peak_date),dates);
     add("trigger","Trigger "+f.trigger.toFixed(2));
-    add("mobile",status==="pending" ? "To trigger "+pct(f.to_trigger) : "Confirm "+shortDate(f.confirm_date),dates);
+    const strength=snapshot.lines?.[period.value]?.[code];
+    add("mobile",status==="pending" ? "RS 52W "+lineText(strength) : "Confirm "+shortDate(f.confirm_date),dates);
   }
   function render() {
     if (!snapshot) return;
@@ -117,6 +120,7 @@
     const prefs=active(), changed=renderedPeriod!==key();
     state.viewScroll=prefs.scroll;
     renderedPeriod=key();
+    panel.dataset.dailyPending=String(daily && waiting);
     const available=view?.available;
     const universe=available?membership(view,kind):[];
     for(const b of panel.querySelectorAll("[data-frame]"))
@@ -129,7 +133,7 @@
     table.refreshReferenceInfo(panel);
     const info=panel.querySelector("[data-secondary-rs-info]");
     if(daily){
-      info.textContent=available?"RS · "+view.date+(view.missing?" · No data "+view.missing:""):"Daily unavailable";
+      info.textContent=available?"RS 与行业 · "+view.date+(view.missing?" · No data "+view.missing:""):"Daily unavailable";
       info.title="快照日的 RS 评分。低于 85 的个股仍可能保留至本周结束。";
     }
     date.textContent=view?.comparison_date ? view.comparison_date+" → "+view.date : view?.date||weekly.date||"";
@@ -145,7 +149,7 @@
       ["code","Code","股票代码"],["rs","RS","个股相对强度评分"],["line","RS 52W","个股相对标普 500 的强弱线距此前 52 周高点的涨跌幅。"],
       ...(daily?[["gain","Gain","从前期低点到本轮高点的涨幅。"],
         ["depth","Depth","从本轮高点算起的最大回撤及回撤天数。"],["dry","Dry",views.dryScoreHelp],
-        waiting?["to_trigger","To trigger","距确认价的涨跌幅"]:["confirm_date","Confirm","本周最近一次确认日期"]]:
+        waiting?["to_trigger","距确认价","距确认价的涨跌幅"]:["confirm_date","Confirm","本周最近一次确认日期"]]:
         [...(waiting?[]:[["change","Change","与对比期相比的确认状态变化"]]),["industry","Industry","所属行业"]])
     ];
     const cell=(row,field)=>{
@@ -153,7 +157,7 @@
       switch(field){
         case "code": return c;
         case "rs": return views.rsText(rating(c));
-        case "line": return !l?"—":l.age===0?"HIGH":pct(l.distance)+(l.age?" · "+l.age+"D":"");
+        case "line": return lineText(l);
         case "change": return changeLabels[row.change]||"—";
         case "industry": return industryFor(c);
         case "dry": return views.dryScoreText(f?.dry);
@@ -197,12 +201,41 @@
     if(!groups.some(g=>g.rows.some(r=>r.code===prefs.industry)))prefs.industry=null;
     const inline=columns.filter(([k])=>k!=="industry");
     views.replaceIndustry(panel,views.industryHtml({groups,expanded:state.expandedIndustries,
-      columns:inline.map(([,label])=>label),metricsHtml:metrics,emptyText:empty,rating,
+      columns:inline.map(([k])=>({code:"股票",rs:"相对强度",line:"强度线距年高",gain:"前涨幅",depth:"回撤",dry:"缩量",to_trigger:"距确认价",confirm_date:"确认日",change:"变化"})[k]),
+      scope:key(),emptyText:empty,rating,
+      values:r=>inline.map(([k])=>k==="rs"?rating(r.code):k==="line"?line(r.code)?.distance:
+        daily&&k!=="code"?facts(r.code)?.[k]:cell(r,k)),
+      metrics:[["待确认",g=>g.pending_count,v=>'<span class="pullback-metric"><span class="metric-prefix">Pending </span>'+v+'</span>'],
+        ["已确认",g=>g.count,(_,g)=>metrics(g)]],
       label:"Pullback industries",rowHtml:row=>rowHtml(row,inline)
     }),state,code=>selectedIndustry(active().industry===code?null:code),()=>active().industry);
     selectedIndustry(prefs.industry);
     if(changed)views.applyView(panel,state);
   }
+  panel.addEventListener("bf-inspect",({detail})=>{
+    views.rememberScroll(panel,state);
+    const prior={frame,status,period:period.value,view:state.view,prefsByKey,
+      modes:{...modes},statuses:{...statuses}};
+    prefsByKey=new Map();
+    detail.restoreOnLeave(()=>{
+      frame=prior.frame;
+      status=prior.status;
+      period.value=prior.period;
+      state.view=prior.view;
+      prefsByKey=prior.prefsByKey;
+      Object.assign(modes,prior.modes);
+      Object.assign(statuses,prior.statuses);
+      renderedPeriod=null;
+      render();
+    });
+    period.value=detail.mid?"midweek":"complete";
+    frame=detail.frame;
+    status=detail.pending?"pending":"confirm";
+    state.view="STOCK";
+    renderedPeriod=null;
+    active().stock=detail.code;
+    render();
+  });
   stockBody.addEventListener("click",event=>{
     const row=event.target.closest("tr[data-code]");
     if (row) selectedStock(active().stock===row.dataset.code?null:row.dataset.code);

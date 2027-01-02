@@ -103,8 +103,8 @@ if (mode === "parse") {
   const window = {}; require("node:vm").runInNewContext(source, {window});
   const views = window.BFReviewViews;
   const state = { expandedIndustries: new Set() };
-  const preview = { hidden: false }, detail = { hidden: true };
-  const card = { querySelector: selector => selector === ".industry-top3" ? preview : detail };
+  const detail = { hidden: true };
+  const card = { querySelector: selector => selector === ".industry-group-body" ? detail : null };
   const button = {
     dataset: { industry: "Semiconductors" }, expanded: "false",
     getAttribute() { return this.expanded; },
@@ -113,13 +113,12 @@ if (mode === "parse") {
   };
   const click = (state,button) => views.toggleIndustryCard(button,state.expandedIndustries);
   click(state, button);
-  eq([button.expanded, preview.hidden, detail.hidden, state.expandedIndustries.has("Semiconductors")],
-     ["true", true, false, true]);
+  eq([button.expanded, detail.hidden, state.expandedIndustries.has("Semiconductors")],
+     ["true", false, true]);
   click(state, button);
-  eq([button.expanded, preview.hidden, detail.hidden, state.expandedIndustries.has("Semiconductors")],
-     ["false", false, true, false]);
-  // Both DOM subtrees keep object identity across expand / collapse.
-  eq(card.querySelector(".industry-top3") === preview, true);
+  eq([button.expanded, detail.hidden, state.expandedIndustries.has("Semiconductors")],
+     ["false", true, false]);
+  // Preserve the nested table and its independent sort across toggles.
   eq(card.querySelector(".industry-group-body") === detail, true);
 
   const stock = {hidden:false, scrollTop:12};
@@ -197,13 +196,12 @@ def test_view_switch_and_industry_accordion_do_not_rebuild_dashboard() -> None:
     assert "window.scrollTo" not in switch + toggle
     assert "stock.hidden = state.view !== \"STOCK\"" in switch
     assert "industry.hidden = state.view !== \"INDUSTRY\"" in switch
-    assert "preview.hidden = expanded;" in toggle
+    assert "industry-top3" not in VIEWS
     assert "detail.hidden = !expanded;" in toggle
-    assert "industry-group-metrics" in VIEWS
+    assert "sector-head" in VIEWS
     assert 'Results</div>' in APP
     assert 'results · Sorted by' not in APP
     assert '.industry-group-body[hidden]' in CSS
-    assert '.industry-top3[hidden]' in CSS
 
 
 def test_rs_interaction_budget_and_vs_reference_centering() -> None:
@@ -215,8 +213,7 @@ def test_rs_interaction_budget_and_vs_reference_centering() -> None:
 
 
 def test_stock_only_reset_keeps_toolbar_controls_in_place() -> None:
-    # Stock's sortable table retains its Reset state while Industry never offers
-    # sorting; the summary grows into that grid slot so controls stay anchored.
+    # Stock's sortable table retains its Reset state while Industry uses header sorting; the summary grows into that grid slot so controls stay anchored.
     assert '.results-section[data-view="INDUSTRY"] .results-order-slot { display: none; }' in CSS
     assert '.results-section[data-view="INDUSTRY"] .results-summary { grid-column: 1 / span 2; }' in CSS
     for selector, col in (("view-switch", 3), ("copy-button", 4), ("mobile-filter-button", 5)):
@@ -227,25 +224,16 @@ def test_stock_only_reset_keeps_toolbar_controls_in_place() -> None:
     assert "syncDefaultSortButton(shell)" in TABLE
 
 
-def test_industry_chevron_stays_on_title_row_and_count_is_grammatical() -> None:
-    assert 'class="industry-chevron" viewBox="0 0 24 24" width="18" height="18"' in VIEWS
-    assert 'stroke-linecap="round" stroke-linejoin="round"' in VIEWS
-    assert "group.rows.length===1?\"stock\":\"stocks\"" in VIEWS
-    assert ".industry-group-toggle {" in CSS
-    assert 'class="industry-group-line"><span class="industry-title"><svg class="industry-chevron"' in VIEWS
-    assert '${esc(group.name)}</span></span><span class="industry-group-metrics">' in VIEWS
-    assert "display: block; width: 100%; min-width: 0;" in CSS
-    assert ".industry-title { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }" in CSS
-    assert ".industry-top3 { display: flex; gap: 6px; flex-wrap: wrap; padding-left: 30px; }" in CSS
-    assert ".industry-title { gap: 9px; }" in CSS
-    assert ".industry-top3 { padding-left: 27px; }" in CSS
-    assert "flex: 0 0 18px; width: 18px; height: 18px;" in CSS
-    assert "transform-origin: 50% 50%;" in CSS
+def test_industry_sort_and_disclosure_are_independent() -> None:
+    assert "const sortMemory = new WeakMap()" in VIEWS
+    assert 'data-rank=' in VIEWS
+    assert "aria-sort" in VIEWS
+    assert "grid-template-columns: var(--tracks)" in CSS
     assert '.industry-group-toggle[aria-expanded="true"] .industry-chevron { transform: rotate(90deg); }' in CSS
 
 
 def test_industry_rs_is_neutral_and_mobile_status_header_and_value_share_center() -> None:
-    assert ".industry-group-rs strong { color: #B8D5E2;" in CSS
+    assert ".metric .industry-group-rs" in CSS
     assert 'grid-template-columns: 16% 28% 10% 26% 20%;' in CSS
     assert 'th[data-field="ibd_entry_status"] .table-header-control' in CSS
     assert 'th[data-field="ibd_entry_status"] .table-sort-button' in CSS

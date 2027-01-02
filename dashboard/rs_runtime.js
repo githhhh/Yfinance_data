@@ -125,6 +125,21 @@
     return industries.ratings.get(industryKey(industry))?.name || industry;
   }
 
+  // The overview and corresponding Pool reference share a fixed cohort.
+  // Direct secondary pages must not change taxonomy after visiting Pool.
+  function cohortIndustry(code) {
+    const ticker = String(code ?? "").trim().toUpperCase();
+    const facts=dashboard?.industry;
+    const frozen=facts?.start===dashboard?.meta?.complete_snapshot_date &&
+      facts?.end===(dashboard?.default_period==="MIDWEEK" ? dashboard?.meta?.midweek_snapshot_date
+        : dashboard?.meta?.complete_snapshot_date) && facts?.industries;
+    if (frozen && Object.hasOwn(frozen,ticker)) {
+      const name=frozen[ticker];
+      return industries.ratings.get(industryKey(name))?.name || name;
+    }
+    return industryForCode(code);
+  }
+
   function industryRank(name) {
     return industries.ratings.get(industryKey(name))?.rs ?? null;
   }
@@ -135,6 +150,7 @@
     stockDisplay: displayValue,
     stockReference: () => ({status: reference.status, sourceDate: reference.sourceDate}),
     industryForCode,
+    cohort:Object.freeze({industryForCode:cohortIndustry,industryRS:industryRank}),
     industryRS: industryRank,
     status: () => industries.status,
     sourceDate: () => reference.sourceDate,
@@ -320,7 +336,7 @@
         if (target.textContent !== display) target.textContent = display;
         const indCell = row.querySelector('[data-field="industry_rs"]');
         if (indCell) {
-          const rank = industryRank(industryForCode(row.dataset.code));
+          const rank = industryRank(cohortIndustry(row.dataset.code));
           const indValue = industries.status === "loading" ? "—" : rank === null ? "N/A" : String(rank);
           if (indCell.textContent !== indValue) indCell.textContent = indValue;
         }

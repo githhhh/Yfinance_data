@@ -9,12 +9,15 @@
   const scrollSelectors = "[data-table-shell], [data-industry-list], .watch-table-wrap";
   const positions = new Map();
   let current = null;
+  let inspection = null;
+  const backBar = document.getElementById("inspection-bar");
+  backBar.querySelector("button").addEventListener("click",()=>history.back());
   let hideTimer = null;
   const desktop = matchMedia("(width > 760px) and (hover: hover) and (pointer: fine)");
 
   function route() {
     const key = location.hash.slice(1);
-    return panels.has(key) ? key : "pool";
+    return panels.has(key) ? key : "industry";
   }
 
   function scrollContainers(panel) {
@@ -97,7 +100,15 @@
     if (!panels.has(key) || key === current) return;
     if (current !== null) {
       const previous = panels.get(current);
-      positions.set(current, {
+      // A temporary inspection has its own position. Never replace the
+      // saved Dock position with the jump target's scroll offset.
+      if (inspection) {
+        inspection.observer.disconnect();
+        delete previous.dataset.inspecting;
+        inspection.restore?.();
+        inspection=null;
+        backBar.hidden=true;
+      } else positions.set(current, {
         windowY: window.scrollY,
         lists: scrollContainers(previous).map(captureList),
       });
@@ -109,7 +120,7 @@
     next.hidden = false;
     document.title = next.querySelector("h1")?.textContent || "Breakout Pool";
     buttons.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.dockView === key)));
-    if (updateUrl) history.replaceState(null, "", key === "pool" ? location.pathname + location.search : "#" + key);
+    if (updateUrl) history.replaceState(null, "", key === "industry" ? location.pathname + location.search : "#" + key);
     next.dispatchEvent(new Event("bf-view-shown"));
     observeListLayout(next);
     const saved = positions.get(key);
@@ -118,6 +129,50 @@
     }
     window.scrollTo(0, saved?.windowY ?? 0);
   }
+
+  // A drill-down is explicit. Ordinary Dock visits restore the prior view.
+  function inspect(key, detail, push = true) {
+    const panel = panels.get(key);
+    // Preserve the overview as a real Back destination. Simple Dock changes
+    // still replace the active route and do not accumulate history entries.
+    if (push) history.pushState({industryTarget:key,detail},"","#"+key);
+    activate(key,false);
+    const session = inspection = {};
+    panel.dataset.inspecting="true";
+    const origin = "From "+(detail.industry || "Industry")+" · "+detail.code;
+    const label = backBar.querySelector("span");
+    label.title=origin;
+    function updateLabel(){
+      const selected=[...panel.querySelectorAll('tr.selected,tr[aria-selected="true"]')]
+        .find(row=>row.getClientRects().length);
+      const code=selected?.dataset.code || selected?.dataset.structureCode;
+      label.textContent=origin+(code && code!==detail.code?" → "+code:"");
+    }
+    session.observer=new MutationObserver(updateLabel);
+    session.observer.observe(panel,{subtree:true,childList:true,attributes:true,attributeFilter:["aria-selected","class","hidden"]});
+    updateLabel();
+    backBar.hidden=false;
+    scheduleListFit();
+    const reveal = () => {
+      if (inspection !== session) return;
+      panel.dispatchEvent(new CustomEvent("bf-inspect",{detail:{
+        ...detail, restoreOnLeave:fn=>{ session.restore=fn; }
+      }}));
+      requestAnimationFrame(()=>{
+        if (inspection !== session) return;
+        const target = [...panel.querySelectorAll("tr[data-code],tr[data-structure-code]")]
+          .find(row=>row.getClientRects().length && (row.dataset.code ?? row.dataset.structureCode)===detail.code);
+        target?.scrollIntoView({block:"center"});
+      });
+    };
+    if (panel.dataset.initialized) reveal();
+    else {
+      const pending = new AbortController();
+      panel.addEventListener("bf-ready",()=>{pending.abort();reveal();},{once:true,signal:pending.signal});
+      panel.addEventListener("bf-view-hidden",()=>pending.abort(),{once:true,signal:pending.signal});
+    }
+  }
+  window.BFNavigation = Object.freeze({inspect});
 
   function setOpen(open) {
     clearTimeout(hideTimer);
@@ -168,13 +223,18 @@
     if (desktop.matches && !dock.contains(event.target)) setOpen(false);
   });
   buttons.forEach(button => button.addEventListener("click", () => {
-    activate(button.dataset.dockView);
+    if (inspection && button.dataset.dockView==="industry") history.back();
+    else activate(button.dataset.dockView);
   }));
   document.addEventListener("click", event => {
     const link = event.target.closest("[data-dashboard-link]");
     if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     activate(link.dataset.dashboardLink);
+  });
+  window.addEventListener("popstate",({state})=>{
+    if (state?.industryTarget===route() && current==="industry" && state.detail?.code)
+      inspect(state.industryTarget,state.detail,false);
   });
   window.addEventListener("hashchange", () => activate(route(), false));
   desktop.addEventListener("change", syncLayout);

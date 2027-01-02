@@ -36,8 +36,8 @@ def _rows(sha: str, file: str, name: str, count: int):
         raise ValueError("Incomplete RS file")
 
 
-def _reference() -> dict:
-    sha = rs_snapshot.resolve_rs_commit()
+def _reference(sha: str | None = None) -> dict:
+    sha = sha or rs_snapshot.resolve_rs_commit()
     source = json.loads(rs_snapshot.read_rs_file(sha, "rs_meta.json"))
     session = date.fromisoformat(source["market_session"])
     generated = datetime.fromisoformat(source["generated_at"])

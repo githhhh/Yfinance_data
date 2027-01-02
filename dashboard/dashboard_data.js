@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const requests = new Map();
-  function load(path, validate, prepare) {
+  async function load(path, validate, prepare) {
     if (!requests.has(path)) {
       const request = fetch(path, { cache: "no-store" })
         .then(response => {
@@ -10,9 +10,6 @@
         })
         .then(payload => {
           if (!validate(payload)) throw new Error("Dashboard payload is incomplete");
-          // Initial rendering is part of accepting a snapshot. If it fails,
-          // reject and evict the same request before any dependent sees it.
-          prepare(payload);
           return payload;
         })
         .catch(error => {
@@ -21,7 +18,16 @@
         });
       requests.set(path, request);
     }
-    return requests.get(path);
+    // Share the network result, never the view's initialization callback.
+    const request = requests.get(path);
+    const payload = await request;
+    try {
+      prepare(payload);
+      return payload;
+    } catch (error) {
+      if (requests.get(path) === request) requests.delete(path);
+      throw error;
+    }
   }
   // Each consumer initializes once successfully; a failed attempt remains
   // eligible on the next visit. The shared loader deduplicates their requests.
@@ -33,6 +39,8 @@
       try {
         await initialize();
         status = "ready";
+        for (const panel of panels) panel.dataset.initialized = "true";
+        for (const panel of panels) panel.dispatchEvent(new Event("bf-ready"));
       } catch (error) {
         status = "error";
         onError(error);

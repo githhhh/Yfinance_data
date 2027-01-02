@@ -75,29 +75,92 @@
   function countHtml(group) {
     return `<span class="industry-group-count">${group.rows.length} ${group.rows.length===1?"stock":"stocks"}</span>`;
   }
-  function industryHtml({groups, expanded, columns, rowHtml, metricsHtml = countHtml,
-    emptyText="No matching records.", emptyGroupText="No matching records.", loading=false,
-    notice="", label="Industry review results", rating=stockRS}) {
-    const wrap = content => `<div class="industry-list" data-industry-list tabindex="0" aria-label="${esc(label)}">${content}</div>`;
+  // Each metric supplies a label, a raw sort value, and optionally a formatter.
+  // Keep the model independent of the formatted labels (%, dates, status badges).
+  const sortMemory = new WeakMap();
+  function industryHtml({groups, expanded, columns, rowHtml, metrics, values,
+    emptyText="No matching records.", loading=false, notice="", label="Industry review results",
+    summary=()=>"", scope=label, rating=stockRS, headings=["行业","相对强度"], help={}}) {
+    const wrap = content => `<div class="industry-list" data-industry-list data-scope="${esc(scope)}" tabindex="0" aria-label="${esc(label)}">${content}</div>`;
     if (loading) return wrap('<div class="industry-notice" role="status">Loading industry reference…</div>');
     if (!groups.length) return wrap(`<div class="no-results">${esc(emptyText)}</div>`);
+    const fields = [[headings[0],g=>g.name],[headings[1],g=>g.rs,v=>`<span class="industry-group-rs"><span class="metric-prefix">RS </span>${esc(rsText(v))}</span>`],...metrics];
+    const head = (name,i) => `<button type="button" data-rank="${i}" class="rank-button"${help[name]?` title="${esc(help[name])}"`:""}>${esc(name)}</button>`;
+    const header = fields.map(([name],i)=>`<div role="columnheader">${head(name,i)}</div>`).join("");
     return wrap(`${notice ? `<div class="industry-notice" role="status">${esc(notice)}</div>` : ""}
-      ${groups.map(group => {
+      <div class="sector-grid" style="--metrics:${fields.length-1}">
+      <div class="sector-head" role="row">${header}</div>
+      ${groups.map((group,index)=>{
         const opened = expanded.has(group.name);
-        return `<section class="industry-group">
-          <button type="button" class="industry-group-toggle" data-action="toggle-industry" data-industry="${esc(group.name)}" aria-expanded="${opened}">
-            <span class="industry-group-main">
-              <span class="industry-group-line"><span class="industry-title"><svg class="industry-chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="industry-name" title="${esc(group.name)}">${esc(group.name)}</span></span><span class="industry-group-metrics"><span class="industry-group-rs">RS <strong>${esc(rsText(group.rs))}</strong></span>${metricsHtml(group)}</span></span>
-              ${group.rows.length ? `<span class="industry-top3" ${opened?"hidden":""}>${group.rows.slice(0,3).map(row=>`<span class="industry-chip">${esc(row.code)} <small>${esc(rsText(rating(row.code)))}</small></span>`).join("")}</span>` : ""}
-            </span>
+        const keys = fields.map(([,get])=>get(group));
+        const cells = fields.slice(1).map(([, ,format,highlight],i)=>{
+          const value = keys[i+1];
+          const mark = highlight && value != null ? value>0?" data-present":" data-empty" : "";
+          return `<span class="metric"${mark}>${format?format(value,group):esc(value??"—")}</span>`;
+        }).join("");
+        const body = group.rows.map((row,i)=>{
+          const raw = values ? values(row) : [row.code,rating(row.code)];
+          return rowHtml(row).replace("<tr ",`<tr data-origin="${i}" data-values="${esc(JSON.stringify(raw))}" `);
+        }).join("");
+        return `<section class="industry-group" data-origin="${index}" data-values="${esc(JSON.stringify(keys))}">
+          <button type="button" class="industry-group-toggle" data-action="toggle-industry" data-industry="${esc(group.name)}" aria-expanded="${opened}" title="${esc(summary(group)||group.name)}">
+            <span class="industry-title"><svg class="industry-chevron" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.3"/></svg><span class="industry-name">${esc(group.name)}</span></span>${cells}
           </button>
           <div class="industry-group-body" ${opened?"":"hidden"}>
-            ${group.rows.length ? `<table class="industry-stock-table" aria-label="${esc(group.name)} stocks" data-columns="${columns.length}">
-              <thead><tr>${columns.map(column=>`<th>${esc(column)}</th>`).join("")}</tr></thead>
-              <tbody>${group.rows.map(rowHtml).join("")}</tbody></table>` : `<div class="industry-notice">${esc(emptyGroupText)}</div>`}
+            <table class="industry-stock-table" aria-label="${esc(group.name)} stocks" data-columns="${columns.length}">
+              <thead><tr>${columns.map((name,i)=>`<th>${head(name,i)}</th>`).join("")}</tr></thead>
+              <tbody>${body}</tbody></table>
           </div>
         </section>`;
-      }).join("")}`);
+      }).join("")}</div>`);
+  }
+
+  function bindSorting(shell, expanded) {
+    if (!sortMemory.has(expanded)) sortMemory.set(expanded,new Map());
+    const memory=sortMemory.get(expanded);
+    function connect(head,body,group) {
+      const buttons=[...head.querySelectorAll("[data-rank]")];
+      const key=JSON.stringify([shell.dataset.scope,group,buttons.map(b=>b.textContent)]);
+      const initial={field:1,direction:"desc"};
+      function apply(move) {
+        const state=memory.get(key)||initial;
+        for (const [i,button] of buttons.entries()) {
+          const active=state.field===i;
+          const dir=active ? state.direction==="asc"?"ascending":"descending" : "none";
+          button.parentElement.setAttribute("aria-sort",dir);
+          button.dataset.direction=dir;
+        }
+        if (!move) return;
+        const rows=[...body.children].filter(el=>el.hasAttribute("data-values")).map(el=>({
+          el, value:JSON.parse(el.dataset.values)[state.field],
+          detail:el.nextElementSibling?.matches(".industry-detail-row")?el.nextElementSibling:null
+        })).sort((a,b)=>a.el.dataset.origin-b.el.dataset.origin);
+        const ordered=window.BFSecondaryTable.order(rows,state,r=>r.value);
+        for (const {el,detail} of ordered) {
+          body.append(el);
+          if (detail) body.append(detail);
+        }
+      }
+      apply(memory.has(key));
+      buttons.forEach((b,field)=>b.addEventListener("click",()=>{
+        const prior=memory.get(key)||initial;
+        const first=field===0?"asc":"desc";
+        if(prior.field!==field) memory.set(key,{field,direction:first});
+        else if(prior.direction===first) memory.set(key,{field,direction:first==="asc"?"desc":"asc"});
+        else memory.delete(key);
+        const top=shell.scrollTop;
+        apply(true);
+        // Sorting industries below the fold must reveal the new leaders.
+        // Sorting stocks should leave their industry in place.
+        shell.scrollTop=group===null ? 0 : top;
+      }));
+    }
+    const grid=shell.querySelector(".sector-grid");
+    if(!grid)return;
+    connect(grid.firstElementChild,grid,null);
+    for(const table of grid.querySelectorAll(".industry-stock-table")){
+      connect(table.tHead,table.tBodies[0],table.closest("section").querySelector("[data-industry]").dataset.industry);
+    }
   }
 
   function referencePresentation(hasRows) {
@@ -115,17 +178,34 @@
     else expandedIndustries.delete(name);
     button.setAttribute("aria-expanded", String(expanded));
     const card = button.closest(".industry-group");
-    const preview = card?.querySelector(".industry-top3");
     const detail = card?.querySelector(".industry-group-body");
-    if (preview) preview.hidden = expanded;
     if (detail) detail.hidden = !expanded;
   }
   function bindIndustryEvents(industryShell, expanded, onSelect, selectedCode) {
     if (!industryShell) return;
+    bindSorting(industryShell,expanded);
     industryShell.querySelectorAll(".industry-group-toggle").forEach(button =>
-      button.addEventListener("click",()=>toggleIndustryCard(button,expanded)));
-    industryShell.querySelectorAll(".industry-stock-table tbody tr[data-code]").forEach(row =>
-      row.addEventListener("click",()=>onSelect(row.dataset.code)));
+      button.addEventListener("click",()=>{
+        const closing=button.getAttribute("aria-expanded")==="true";
+        const code=selectedCode();
+        if (closing && code && [...button.closest(".industry-group").querySelectorAll("tr[data-code]")]
+          .some(row=>row.dataset.code===code)) onSelect(code);
+        toggleIndustryCard(button,expanded);
+      }));
+    industryShell.querySelectorAll(".industry-stock-table tbody tr[data-code]").forEach(row => {
+      row.addEventListener("click",()=>{
+        onSelect(row.dataset.code);
+        const detail = row.nextElementSibling;
+        if (!detail?.matches(".industry-detail-row")) return;
+        const bounds = industryShell.getBoundingClientRect();
+        const height = industryShell.querySelector(".sector-head")?.offsetHeight || 0;
+        const bottom = Math.min(bounds.bottom,window.innerHeight-
+          (parseFloat(getComputedStyle(industryShell).scrollPaddingBottom)||0));
+        const extra = detail.getBoundingClientRect().bottom-bottom;
+        const room = row.getBoundingClientRect().top-bounds.top-height;
+        if (extra>0 && room>0) industryShell.scrollTop+=Math.min(extra,room);
+      });
+    });
     industryShell.addEventListener("keydown", (event) => {
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       const visibleRows = [...industryShell.querySelectorAll(".industry-stock-table tbody tr[data-code]")]
@@ -139,7 +219,8 @@
       index = Math.min(visibleRows.length-1,Math.max(0,index+(event.key==="ArrowDown"?1:-1)));
       const target = visibleRows[index];
       if (target.dataset.code!==current) target.click();
-      const shellRect = industryShell.getBoundingClientRect();
+      const bounds = industryShell.getBoundingClientRect();
+      const shellRect = {top:bounds.top+(industryShell.querySelector(".sector-head")?.offsetHeight||0),bottom:bounds.bottom};
       const rowRect = target.getBoundingClientRect();
       if (rowRect.top < shellRect.top) industryShell.scrollTop += rowRect.top-shellRect.top;
       else if (rowRect.bottom > shellRect.bottom) industryShell.scrollTop += rowRect.bottom-shellRect.bottom;
