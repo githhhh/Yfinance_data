@@ -144,11 +144,21 @@ async function main(){
       assert.equal(await structure.locator('.sector-head > div').nth(1).getAttribute("aria-sort"),"descending");
       assert.equal(await structure.locator('th[data-secondary-sort="rs"]').getAttribute("aria-sort"),"none");
       snapshot.default_period="WEEKEND";
+      await page.route("**/data/pool_exit_watch.json",r=>r.fulfill({json:{
+        available:true,dates:{complete:"2026-12-04"},midweek:[],
+        complete:[{code:"U",phase:"AWAITING_DATA"},{code:"MGNI",phase:"OBSERVING"},
+          {code:"PANW",phase:"RETURNED"},{code:"TENB",phase:"TREND_ENDED"}]
+      }}));
       snapshot.views.weekend.rows=[{code:"U",signal:false}];
       snapshot.industry={start:"2026-12-04",end:"2026-12-04",base:["U"],current:["U"],
         industries:{U:"Frozen Software"},issues:[],wtd:{}};
       await page.reload();
       await home.locator('[data-industry="Frozen Software"]').click({timeout:6000});
+      assert.match(await home.locator("#overview-status").innerText(),/Exit · No Data 1\/3/);
+      const exitCell=code=>home.locator('tr[data-code="'+code+'"] td').nth(6).textContent();
+      assert.equal(await exitCell("U"),"No Data");
+      assert.equal(await exitCell("MGNI"),"Watching");
+      assert.equal(await exitCell("PANW"),"Returned");
       assert.equal(await headers.count(),9);
       assert.equal(await home.locator(".industry-group-body:not([hidden]) th").count(),8);
       assert.doesNotMatch(await home.innerText(),/Midweek|WTD/);

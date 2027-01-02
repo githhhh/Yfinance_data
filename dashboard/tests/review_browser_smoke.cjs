@@ -146,6 +146,17 @@ async function ready() {
       const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
       await page.goto("http://127.0.0.1:8765/");
       await page.waitForSelector("#overview .industry-group-toggle,#overview .no-results",{timeout:15000});
+      const watch=JSON.parse(fs.readFileSync(path.join(root,"data/pool_exit_watch.json"),"utf8"));
+      const actual=JSON.parse(fs.readFileSync(path.join(root,"data/dashboard.json"),"utf8"));
+      const period=actual.default_period==="MIDWEEK"?"midweek":"complete";
+      if(watch.available && !(period==="midweek" && watch.midweek_fallback) &&
+         watch.dates[period]===actual.meta[period+"_snapshot_date"]){
+        const pending=watch[period].filter(r=>r.phase==="AWAITING_DATA" && !r.events?.length);
+        const labels=await page.locator("#overview tr[data-code]").evaluateAll(rows=>
+          Object.fromEntries(rows.map(r=>[r.dataset.code,r.cells[6].textContent])));
+        assert.deepEqual(pending.filter(r=>labels[r.code]!=="No Data").map(r=>r.code),[]);
+        console.log("Verified missing Exit observations",pending.length);
+      }
       const audit=await page.evaluate(async()=>{
         const home=document.querySelector("#overview");
         const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));

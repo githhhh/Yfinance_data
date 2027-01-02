@@ -105,7 +105,8 @@
         const stock = get(row.code);
         if (watch.focusEvent(row,"CEILING_RECLAIMED",week)) stock.reclaimed = true;
         if (watch.focusEvent(row,"PENDING_CONFIRMED",week)) stock.recovered = true;
-        stock.exit = stock.reclaimed && stock.recovered ? "Both" : stock.reclaimed ? "Reclaimed" : stock.recovered ? "Confirmed" : "Watching";
+        const phase = row.phase==="OBSERVING" ? "Watching" : watch.pathLabel(row,week);
+        stock.exit = stock.reclaimed && stock.recovered ? "Both" : stock.reclaimed ? "Reclaimed" : stock.recovered ? "Confirmed" : phase;
       }
     }
     const structure = history?.structure;
@@ -194,6 +195,9 @@
       .filter(([k])=>!available[k]).map(([,label])=>label).concat(issues);
     const notes=[];
     if (missing.length) notes.push("Unavailable · "+missing.join(", "));
+    const exits=rows.filter(r=>r.exit);
+    const noData=exits.filter(r=>r.exit==="No Data").length;
+    if (noData) notes.push("Exit · No Data "+noData+"/"+exits.length);
     if (rs.sourceDate() && rs.sourceDate()!==date) notes.push("RS · "+stamp(rs.sourceDate()));
     const count=groups.reduce((n,g)=>n+g.n,0), total=groups.reduce((n,g)=>n+g.base,0);
     if (mid && count<total) notes.push("WTD coverage "+count+"/"+total);

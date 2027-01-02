@@ -366,7 +366,7 @@ structureView.addEventListener("bf-inspect",({detail})=>{
  structureSelected=detail.code;
  renderStructure();
 });
-window.BFWatchFacts={week,focusEvent,structureLabels};
+window.BFWatchFacts={week,focusEvent,pathLabel,structureLabels};
 // Both Watch views consume the same payload. Their controls and selection
 // remain mounted; navigation never invokes either renderer.
 window.BFDashboardData.initializeOnShow([exitView,structureView], async function(){
